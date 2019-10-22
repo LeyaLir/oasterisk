@@ -1,0 +1,6 @@
+web/modules/core/views/settings/drivers.php /var/www/oasterisk/web/modules/core/views/settings/
+web/modules/core/views/settings/trunks.php /var/www/oasterisk/web/modules/core/views/settings/
+web/modules/core/views/settings/users.php /var/www/oasterisk/web/modules/core/views/settings/
+web/modules/core/views/settings/integration.php /var/www/oasterisk/web/modules/core/views/settings/
+web/modules/core/views/settings/licenses.php /var/www/oasterisk/web/modules/core/views/settings/
+web/modules/core/views/settings/security.php /var/www/oasterisk/web/modules/core/views/settings/
