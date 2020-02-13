@@ -1,27 +1,21 @@
 <?php
 
-use Piwik\Ini\ExtenReader;
-use Piwik\Ini\ExtenWriter;
+namespace sip;
 
-namespace chan_sip\driver;
+class SIPDriverSettings extends \core\ViewModule {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => 'settings/drivers/sip', "menu" => array('SIP', 1), "namespace" => 'channel/driver');
-    return $result;
+  public static function getLocation() {
+    return 'settings/drivers/sip';
   }
 
-  public function check($write = false) {
-    global $privileges;
+  public static function getMenu() {
+    return array('SIP', 1);
+  }
+
+  public static function check() {
     $result = true;
-    $result &= checkPriv('settings_reader');
-    $result &= checkLicense('oasterisk-core');
-    return $result;
-  }
-
-  public function info() {
-    $result = array("name" => 'SIP', "class" => 'sip', "trunk" => new self());
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -44,8 +38,8 @@ class Module {
   }
 
   public static function reloadConfig() {
-    global $ami;
-    $ami->send_request('Command', array('Command' => 'sip reload'));
+    global $_AMI;
+    $_AMI->send_request('Command', array('Command' => 'sip reload'));
   }
 
   public function json() {
@@ -53,7 +47,7 @@ class Module {
     switch($_GET['json']) {
       case "sipdriver-get": {
         $profile = array();
-        $reader = new \Piwik\Ini\ExtenReader();
+        $reader = new \ExtenReader();
         $data = $reader->readFile('/etc/asterisk/sip.conf');
         $k = 'general';
         $v = $data[$k];
@@ -443,12 +437,12 @@ class Module {
         if($profile['tlsenable']) $result['transport'][]=array('id' => 'tls', 'text' => 'TLS');
       } break;
       case "sipdriver-set": {
-        if(checkPriv('settings_writer')) {
+        if(self::checkPriv('settings_writer')) {
         $k = 'general';
-        $reader = new \Piwik\Ini\ExtenReader();
+        $reader = new \ExtenReader();
         $data = $reader->readFile('/etc/asterisk/sip.conf');
         $comments = $reader->readComments('/etc/asterisk/sip.conf');
-        $writer = new \Piwik\Ini\ExtenWriter();
+        $writer = new \ExtenWriter();
         if(!isset($_POST['disallow'])) $_POST['disallow']=array();
         self::setSectionValue($data, 'general', ';disallow', $_POST['disallow']);
         if(!isset($_POST['allow'])) $_POST['allow']=array();
@@ -629,7 +623,7 @@ class Module {
       } break;
       case "siptls-get": {
         $profile = array();
-        $reader = new \Piwik\Ini\ExtenReader();
+        $reader = new \ExtenReader();
         $data = $reader->readFile('/etc/asterisk/sip.conf');
         $k = 'general';
         $v = $data[$k];
@@ -676,12 +670,12 @@ class Module {
         $result['tls']=$profile;
       } break;
       case "siptls-set": {
-        if(checkPriv('settings_writer')) {
+        if(self::checkPriv('settings_writer')) {
           $k = 'general';
-          $reader = new \Piwik\Ini\ExtenReader();
+          $reader = new \ExtenReader();
           $data = $reader->readFile('/etc/asterisk/sip.conf');
           $comments = $reader->readComments('/etc/asterisk/sip.conf');
-          $writer = new \Piwik\Ini\ExtenWriter();
+          $writer = new \ExtenWriter();
           $result['id']=';error';
           if((isset($_FILES['privatekey'])&&isset($_FILES['certorpfx']))||(isset($_FILES['certorpfx']))) {
             $cacertdata='';
@@ -778,7 +772,7 @@ class Module {
         }
       } break;
       case "siptls-request": {
-        if(checkPriv('settings_writer')) {
+        if(self::checkPriv('settings_writer')) {
           $key=openssl_pkey_new(array("private_key_bits" => 4096, "private_key_type" => OPENSSL_KEYTYPE_RSA));
           $dn = array(
             "countryName" => "RU",
@@ -1263,7 +1257,7 @@ class Module {
         obj = new widgets.iplist(subcard3, {id: 'contactpermit'}, _("contact_permit","Разрешить регистрацию"), _("contactdeny_hint","Укажите писок IP адресов для разрешения входящей регистрации абонентских терминалов.<br>Правила на разрешения перекрывают собой правила на запрет регистрации."));
 
 <?php
-        if(!checkPriv('settings_writer')) printf('card.disable();\n');
+        if(!self::checkPriv('settings_writer')) printf('card.disable();\n');
 ?>
         sidebar_apply(sbapply);
         updateSIPDriver();

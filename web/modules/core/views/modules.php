@@ -1,21 +1,21 @@
 <?php
 
-namespace core\views\modules;
+namespace core;
 
-class Module {
+class ModulesManage extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'manage/modules', "menu" => array("Управление модулями", 10, "oi oi-puzzle-piece"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'manage/modules';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("Управление модулями", 10, "oi oi-puzzle-piece");
+  }
+
+  public static function check($write = false) {
     $result = true;
-    $result &= in_array('system_info', $permissions['privs']);
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('system_info');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -32,13 +32,10 @@ class Module {
   }
 
   public function json() {
-    global $permissions;
-    global $modules;
-    global $cache;
-    global $ami;
     $result = array();
     switch($_GET['json']) {
       case "list": {
+        $modules = self::getAsteriskModules();
         $result['modules']['pbx']=$modules['pbx'];
         $result['modules']['channel']=$modules['channel'];
         $result['modules']['codec']=$modules['codec'];
@@ -49,34 +46,34 @@ class Module {
         $result['modules']['resource']=$modules['resource'];
         $result['modules']['application']=$modules['application'];
         $result['modules']['function']=$modules['function'];
-        $modulesettings = getModuleByNameSpace('settings/modules');
-        $result['description']=$modulesettings->getModuleDesc();
+        $modulesettings = getModuleByClass('core\ModulesSettings');
+        $result['description']= $modulesettings?$modulesettings->getModuleDesc():'';
       } break;
       case "load": {
-        if(isset($_POST['module'])&&in_array('system_control', $permissions['privs'])) {
+        if(isset($_POST['module'])&&self::checkPriv('system_control')) {
           $result['success']=false;
           $modulename=self::normalizeName($_POST['module']);
-          $loadstate=$ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'load'));
+          $loadstate=$this->ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'load'));
           $result['success']=($loadstate['Response']=='Success');
           $result['message']=$loadstate['Message'];
           if($result['success']) $cache->delete('modules');
         }
       } break;
       case "unload": {
-        if(isset($_POST['module'])&&in_array('system_control', $permissions['privs'])) {
+        if(isset($_POST['module'])&&self::checkPriv('system_control')) {
           $result['success']=false;
           $modulename=self::normalizeName($_POST['module']);
-          $loadstate=$ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'unload'));
+          $loadstate=$this->ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'unload'));
           $result['success']=($loadstate['Response']=='Success');
           $result['message']=$loadstate['Message'];
           if($result['success']) $cache->delete('modules');
         }
       } break;
       case "reload": {
-        if(isset($_POST['module'])&&in_array('system_control', $permissions['privs'])) {
+        if(isset($_POST['module'])&&self::checkPriv('system_control')) {
           $result['success']=false;
           $modulename=self::normalizeName($_POST['module']);
-          $loadstate=$ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'reload'));
+          $loadstate=$this->ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'reload'));
           $result['success']=($loadstate['Response']=='Success');
           $result['message']=$loadstate['Message'];
           if($result['success']) $cache->delete('modules');
@@ -133,7 +130,7 @@ class Module {
               }
               var check=$('<div class="custom-control custom-checkbox float-right toggle small"><input type="checkbox" class="custom-control-input" id="'+section+'-'+module+'" onInput="event.preventDefault(); event.stopPropagation(); changeState(event.originalTarget); return false;"><label class="custom-control-label" for="'+section+'-'+module+'">&nbsp;</label><span class="bg"></span></div>').appendTo(item).find('input');
               check.prop('checked',data.modules[section][module].loaded);
-<?php if(in_array('system_control', $permissions['privs'])) { ?>
+<?php if(self::checkPriv('system_control')) { ?>
               var reload=$('<button class="btn btn-light btn-xs float-right" onClick="reloadModule(\''+section+'-'+module+'\')"><span class="oi oi-reload"></span></button>').appendTo(item);
               if(!data.modules[section][module].loaded) reload.hide();
 <?php } else { ?>

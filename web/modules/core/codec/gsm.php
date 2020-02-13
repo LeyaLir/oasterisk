@@ -1,26 +1,18 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\gsm;
+class gsmCodec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
+  public static function check($write = false) {
     global $modules;
     $result = true;
-    $result &= isset($modules['format']['gsm'])&&$modules['format']['gsm']['loaded'];
+    $result &= self::checkModule('format', 'gsm', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => 'GSM', "class" => 'gsm', "codec" => new self());
+    $result = array("title" => 'GSM', "name" => 'gsm');
     return $result;
   }
 

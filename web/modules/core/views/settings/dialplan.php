@@ -1,43 +1,45 @@
 <?php
 
-namespace core\views\settings\dialplan;
+namespace core;
 
-class Module {
+class DialplanSettings extends ViewModule {
 
   public static $dialplan = null;
 
   public static function init() {
     if(!isset(self::$dialplan)) {
-      self::$dialplan = getModuleByNameSpace('core/dialplan');
+      self::$dialplan = getModuleByClass('core\Dialplan');
     }
   }
 
-  public function register() {
-    $result = array("path" => 'settings/dialplan', "menu" => array("Диалплан", 8, "oi oi-script"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/dialplan';
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function getMenu() {
+    return array("Диалплан", 8, "oi oi-script");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= checkPriv('dialplan_reader');
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('dialplan_reader');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
-  public function info() {
-    $result = array("zoneclass" => 'dialplan_context');
+  public static function getZoneInfo() {
+    $result = array();
+    $result['zoneClass'] = 'dialplan_context';
+    $result['getObjects'] = function () {
+                              self::init();
+                              return self::$dialplan->getContexts();
+                            };
     return $result;
   }
 
-  public function getObjects() {
-    self::init();
-    return self::$dialplan->getContexts();
-  }
 
   public function json() {
     self::init();
-    $result = array();
     $result = self::$dialplan->json();
     return $result;
   }
@@ -45,7 +47,6 @@ class Module {
   public function scripts() {
     self::init();
     global $location;
-    global $permissions;
     ?>
     <script>
       var context_id='<?php echo @$_GET['id']; ?>';
@@ -99,7 +100,7 @@ class Module {
           content.parent().find('#context-id').val(data.context.id);
           content.parent().find('#context-title').val(data.context.title);
 <?php
-  if(!checkPriv('dialplan_writer')) {
+  if(!self::checkPriv('dialplan_writer')) {
 ?>
           content.parent().find('input').prop('disabled', true);
 <?php
@@ -145,7 +146,7 @@ class Module {
           content.parent().find('#context-id').val(data.context.id);
           content.parent().find('#context-title').val(data.context.title);
 <?php
-  if(!in_array('dialplan_writer', $permissions['privs'])) {
+  if(!self::checkPriv('dialplan_writer')) {
 ?>
           content.parent().find('input').prop('disabled', true);
 <?php
@@ -177,7 +178,7 @@ class Module {
       }
             
 <?php
-  if(checkPriv('dialplan_writer')) {
+  if(self::checkPriv('dialplan_writer')) {
 ?>
 
       function sbadd(e) {
@@ -220,7 +221,6 @@ class Module {
 
   public function render() {
     self::init();
-//    echo str_replace(' ','&nbsp;',str_replace("\n",'<br>',htmlspecialchars(print_r(self::$dialplan->getApplication('Dial'),true))));
     ?>
          <div class="form-group row">
           <label for="context-title" class="col form-label">Отображаемое имя

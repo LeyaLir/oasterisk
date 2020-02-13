@@ -1,23 +1,21 @@
 <?php
 
-namespace confbridge\views\rooms;
+namespace confbridge;
 
-use Piwik\Ini\IniReader;
-class Module {
+class ConfbridgeManage extends \core\ViewModule {
 
-  public function register() {
-    $result = array("path" => 'manage/rooms', "menu" => array("Конференц-комнаты", 5, "oi oi-people"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'manage/rooms';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("Конференц-комнаты", 5, "oi oi-people");
+  }
+
+  public static function check() {
     $result = true;
-//    $result &= in_array('realtime', $permissions['privs']);
-    $result &= in_array('system_info', $permissions['privs']);
-//    $result &= in_array('dialing', $permissions['privs']);
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('system_info');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
@@ -30,13 +28,11 @@ class Module {
   }
 
   public function json() {
-    global $permissions;
-    global $cache;
     $result = array();
     switch($_GET['json']) {
       case "rooms": {
         $rooms = array();
-        $confmodule = getModuleByNameSpace('confbridge');
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $rooms=$confmodule->getRoomList();
           $nums = array();
@@ -49,13 +45,13 @@ class Module {
               $rooms[$roomid]['avail']=0;
             }
             $rooms[$roomid]['active']=false;
-            if(!checkEffectivePriv('confbridge_room', $room['number'], 'system_info')) {
+            if(!self::checkEffectivePriv('confbridge_room', $room['number'], 'system_info')) {
               unset($rooms[$roomid]);
             }
           }
-          $prooms=$confmodule->getPersistentRooms();
+          $prooms=$confmodule->getRooms();
           foreach($prooms as $roomid) {
-            if(checkEffectivePriv('confbridge_room', $roomid, 'system_info')) {
+            if(self::checkEffectivePriv('confbridge_room', $roomid, 'system_info')) {
               $room_info = $confmodule->getPersistentRoom($roomid);
               $room['active']=$room_info['active'];
               if(!in_array($roomid, $nums)) {
@@ -65,7 +61,7 @@ class Module {
                   $room['avail']=$room_info['maxcount'];
                 } else {
                   if(isset($room_info['profile'])) {
-                    $reader = new IniReader();
+                    $reader = new \IniReader();
                     $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
                     if(isset($confbridgecfg[$room_info['profile']])) {
                       $result = $confbridgecfg[$room_info['profile']];
@@ -91,10 +87,10 @@ class Module {
         $result['rooms'] = $rooms;
       } break;
       case "room": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if($confmodule&&checkEffectivePriv('confbridge_room', $_POST['id'], 'system_info')) {
-          $prooms=$confmodule->getPersistentRooms();
-          $result['readonly']=!checkEffectivePriv('confbridge_room', $_POST['id'], 'system_control');
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if($confmodule&&self::checkEffectivePriv('confbridge_room', $_POST['id'], 'system_info')) {
+          $prooms=$confmodule->getRooms();
+          $result['readonly']=!self::checkEffectivePriv('confbridge_room', $_POST['id'], 'system_control');
           $result['active']=false;
           $result['disallowcallout']=false;
           $result['number']=$_POST['id'];
@@ -145,12 +141,12 @@ class Module {
             $result['active']=$room_info['active'];
             $result['disallowcallout']=$room_info['disallowcallout'];
             $result['groupids']=$room_info['groups'];
-            $reader = new IniReader();
+            $reader = new \IniReader();
             $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
             $userslists=array();
             $userslists[]=array('list' => $room_info['users'], 'group' => '', 'groupid' => '');
             foreach($room_info['groups'] as $proomgroup) {
-              $proomgroupinfo=$confmodule->getPersistentGroup($_POST['id'], $proomgroup['id']);
+              $proomgroupinfo=$confmodule->getPersistentGroup($proomgroup['id'], $_POST['id']);
               $userslists[]=array('list' => $proomgroupinfo['users'], 'group' => '_group_'.$proomgroup['id'], 'groupid' => $proomgroup['id']);
             }
             foreach($userslists as $userslist) {
@@ -311,36 +307,32 @@ class Module {
           }
           usort($result['users'], array(__CLASS__, "orderuser"));
         }
-        if(checkPriv('dialing')) $result['disallowcallout']=false;
-        $cache->set('room_'.str_replace(' ','_',$_POST['id']),$result,30);
+        if(self::checkPriv('dialing')) $result['disallowcallout']=false;
+        $this->cache->set('room_'.str_replace(' ','_',$_POST['id']),$result,30);
       } break;
       case "pin": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $confmodule->setPin($_POST['room'],$_POST['pin']);
           $result['pin']=$_POST['pin'];
         }
       } break;
       case "lock": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $confmodule->lockRoom($_POST['room']);
           $result['status']='locked';
         }
       } break;
       case "unlock": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $confmodule->unlockRoom($_POST['room']);
           $result['status']='unlocked';
         }
       } break;
       case "mute": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           if(isset($_POST['users'])) {
             foreach($_POST['users'] as $user) $confmodule->muteRoom($_POST['room'], $user);
@@ -350,8 +342,7 @@ class Module {
         }
       } break;
       case "unmute": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           if(isset($_POST['users'])) {
             foreach($_POST['users'] as $user) $confmodule->unmuteRoom($_POST['room'], $user);
@@ -361,24 +352,21 @@ class Module {
         }
       } break;
       case "record": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $confmodule->startRecordRoom($_POST['room']);
           $result['status']='startrecord';
         }
       } break;
       case "unrecord": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $confmodule->stopRecordRoom($_POST['room']);
           $result['status']='stoprecord';
         }
       } break;
       case "kick": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $users=$_POST['users'];
           $confmodule->kickUsers($_POST['room'],$users);
@@ -386,16 +374,14 @@ class Module {
         }
       } break;
       case "isolate": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           foreach($_POST['users'] as $user) $confmodule->isolateUser($_POST['room'],$user);
           $result['status']='done';
         }
       } break;
       case "merge": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $confmodule->mergeUsers($_POST['room'],$_POST['users']);
           $result['status']='done';
@@ -403,8 +389,7 @@ class Module {
       } break;
       case "invite": {
         if(in_array('dialing', $permissions['privs'])) {
-          $confmodule = null;
-          foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+          $confmodule = new \confbridge\ConfbridgeModule();
           if($confmodule) {
             $confmodule->inviteUser($_POST['room'], $_POST['room_profile'], $_POST['profile'], $_POST['menu'], $_POST['channel'], $_POST['callerid'], $_POST['extendnum'], $_POST['delay']);
             $result['status']='done';
@@ -412,8 +397,7 @@ class Module {
         }
       } break;
       case "start": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $result['status']='done';
           $confmodule->cancelPersistentRoom($_POST['room']);
@@ -427,8 +411,7 @@ class Module {
         }
       } break;
       case "call": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $confmodule->cancelPersistentRoom($_POST['room']);
           $confmodule->callPersistentRoomUser($_POST['room'],$_POST['user_id'],$_POST['group_id']);
@@ -437,31 +420,30 @@ class Module {
       } break;
       case "users": {
         $result = array();
-        $result['users'] = getAsteriskUsers();
+        $result['users'] = self::getAsteriskPeers();
         return $result;
       } break;
       case "user-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/user']->json();
+        $module = new \confbridge\UserProfileSettings();
+        $result=$module->json();
       } break;
       case "menu-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/menu']->json();
+        $module = new \confbridge\MenuProfileSettings();
+        $result=$module->json();
       } break;
       case "room-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/room']->json();
+        $module = new \confbridge\RoomProfileSettings();
+        $result=$module->json();
       } break;
       case "events": {
-        global $webmodules;
-        $result=$webmodules['manage/dashboard']->json();
+        $module = new \core\DashboardManage();
+        $result=$module->json();
       } break;
     }
     return $result;
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
     $time=time();
     ?>
@@ -558,13 +540,21 @@ class Module {
                 if(data.users[i].muted) muted+=1;
                 if(data.users[i].online) online+=1;
                 data.users[i].hold=false;
-                data.users[i].talk=false;
+                var processtalk=true; //update for asterisk 13.21 or above
+                if(typeof data.users[i].talk != 'undefined') {
+                   processtalk=false;
+                }
+                if(processtalk) {
+                  data.users[i].talk=false;
+                }
                 data.users[i].selected=false;
                 for(var j = 0; j < roomusers.list.length; j++) {
                   if((data.users[i].channel==roomusers.list[j].channel)&&(data.users[i].extnum==roomusers.list[j].extnum)) {
                     oldroomusers++;
                     data.users[i].hold=roomusers.list[j].hold;
-                    data.users[i].talk=roomusers.list[j].talk;
+                    if(processtalk) {
+                      data.users[i].talk=roomusers.list[j].talk;
+                    }
                     data.users[i].selected=roomusers.list[j].selected;
                     if(data.users[i].isolated||data.users[i].muted) data.users[i].talk=false;
                   }
@@ -579,14 +569,22 @@ class Module {
               for(var i = 0; i < data.groups[j].users.length; i++) {
                 currentuserstotal++;
                 data.groups[j].users[i].hold=false;
-                data.groups[j].users[i].talk=false;
+                var processtalk=true; //update for asterisk 13.21 or above
+                if(typeof data.groups[j].users[i].talk != 'undefined') {
+                   processtalk=false;
+                }
+                if(processtalk) {
+                  data.groups[j].users[i].talk=false;
+                }
                 data.groups[j].users[i].selected=false;
                 for(var m = 0; m < roomusers.groups.length; m++) {
                   for(var k = 0; k < roomusers.groups[m].users.length; k++) {
                     if(data.groups[j].users[i].channel==roomusers.groups[m].users[k].channel) {
                       currentusers++;
                       data.groups[j].users[i].hold=roomusers.groups[m].users[k].hold;
-                      data.groups[j].users[i].talk=roomusers.groups[m].users[k].talk;
+                      if(processtalk) {
+                        data.groups[j].users[i].talk=roomusers.groups[m].users[k].talk;
+                      }
                       data.groups[j].users[i].selected=roomusers.groups[m].users[k].selected;
                     }
                   }
@@ -2066,7 +2064,7 @@ class Module {
       }
 
 <?php
-  if(checkPriv('realtime')) {
+  if(self::checkPriv('realtime')) {
 ?>
       function subscribeEvents() {
         var source = new EventSource('/<?=$location?>?json=events&events[]=Hangup&events[]=Newstate&events[]=ConfbridgeJoin&events[]=Hold&events[]=Unhold&events[]=ConfbridgeTalking');
@@ -2209,7 +2207,7 @@ class Module {
       }
 
 <?php
-  if(checkPriv('dialing')) {
+  if(self::checkPriv('dialing')) {
 ?>
 
       function sbadd(e) {
@@ -2234,7 +2232,7 @@ class Module {
         updateRooms();
         setInterval('updateRooms()', 5000);
 <?php
-  if(checkPriv('realtime')) {
+  if(self::checkPriv('realtime')) {
 ?>
         subscribeEvents();
 <?php
@@ -2268,7 +2266,6 @@ class Module {
   }
 
   public function render() {
-    global $permissions;
     ?>
        <div id="cardContextMenu" class="dropdown-menu p-0" role="menu" style="display:none; min-width: 9rem;" >
         <button class="dropdown-item text-dark pl-3 pr-3" id='menu-mute'><span class="inline-icon icon-phone-simplex"></span>Симплекс</button>
@@ -2399,7 +2396,7 @@ class Module {
               <button class="btn btn-success form-control pr-md-1 pl-md-1" onClick='startRoom(this)' data-toggle="tooltip" data-placement="top" title="Начать вызов всем абонентам комнаты">Запустить</button>
             </div>
         <?php
-         if(checkPriv('dialing')) {
+         if(self::checkPriv('dialing')) {
         ?>
             <div class="col-6 col-md-5 col-lg-4 col-xl-3 pr-1 pl-1 pt-1">
               <button class="btn btn-success form-control pr-md-1 pl-md-1" onClick='showInvite()' data-toggle="tooltip" data-placement="top" title="Пригласить нового абонента в конференцию">Пригласить</button>

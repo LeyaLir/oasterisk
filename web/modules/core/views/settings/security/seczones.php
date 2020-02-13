@@ -1,66 +1,55 @@
 <?php
 
-namespace core\views\settings\security\seczones;
+namespace core;
 
-class Module {
+class SecZonesSecuritySettings extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'settings/security/seczones', "menu" => array("Зоны безопасности", 3, "oi oi-magnifying-glass"), "namespace" => 'settings/security');
-    return $result;
+  public static function getLocation() {
+    return 'settings/security/seczones';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("Зоны безопасности", 3, "oi oi-magnifying-glass");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= checkPriv('security_reader');
-    if(isset($permissions['zones'])&&count($permissions['zones'])) $result = false;
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('security_reader');
+    if(self::checkZones()) $result = false;
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
   public function json() {
-    global $permissions;
     $result = array();
+    $zonesmodule=new \core\SecZones();
     switch($_GET['json']) {
       case "seczones": {
-        $zonesmodule=getmoduleByNameSpace('core/seczones');
-        if($zonesmodule) {
-          $result['zones']=array();
-          foreach($zonesmodule->getSeczones() as $zone => $name) {
-            $result['zones'][]=array('id' => $zone, 'title' => $name);
-          }
+        $result['zones']=array();
+        foreach($zonesmodule->getSeczones() as $zone => $name) {
+          $result['zones'][]=array('id' => $zone, 'title' => $name);
         }
       } break;
       case "seczone-get": {
-        $zonesmodule=getmoduleByNameSpace('core/seczones');
-        if($zonesmodule) {
-          $result['zone']=$zonesmodule->getSeczone($_GET['seczone']);
-          $result['classes'] = array();
-          $classes = $zonesmodule->getSeczoneClasses();
-          foreach($classes as $zoneclass) {
-            $result['classes']['zone_'.$zoneclass['class']]=array();
-            $objects = $zonesmodule->getSeczoneObjects($_GET['seczone'], $zoneclass['class']);
-            foreach($objects as $object_id => $object_name) {
-              $result['classes']['zone_'.$zoneclass['class']][] = array('id' => $object_id, 'text' => $object_name);
-            }
+        $result['zone']=$zonesmodule->getSeczone($_GET['seczone']);
+        $result['classes'] = array();
+        $classes = $zonesmodule->getSeczoneClasses();
+        foreach($classes as $zoneclass) {
+          $result['classes']['zone_'.$zoneclass['class']]=array();
+          $objects = $zonesmodule->getSeczoneObjects($_GET['seczone'], $zoneclass['class']);
+          foreach($objects as $object_id => $object_name) {
+            $result['classes']['zone_'.$zoneclass['class']][] = array('id' => $object_id, 'text' => $object_name);
           }
         }
       } break;
       case "seczone-set": {
-        if(isset($_GET['id'])&&in_array('security_writer', $permissions['privs'])) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
-          if($zonesmodule) {
-            $result['zone']=$zonesmodule->setSeczone(isset($_GET['orig_id'])?$_GET['orig_id']:null, $_GET['id'], $_GET['title'], $_GET['privs']);
-          }
+        if(isset($_GET['id'])&&self::checkPriv('security_writer')) {
+          $result['zone']=$zonesmodule->setSeczone(isset($_GET['orig_id'])?$_GET['orig_id']:null, $_GET['id'], $_GET['title'], $_GET['privs']);
         }
       } break;
       case "seczone-remove": {
-        if(isset($_GET['id'])&&in_array('security_writer', $permissions['privs'])) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
-          if($zonesmodule) {
-            $result['zone']=$zonesmodule->removeSeczone($_GET['id']);
-          }
+        if(isset($_GET['id'])&&self::checkPriv('security_writer')) {
+          $result['zone']=$zonesmodule->removeSeczone($_GET['id']);
         }
       } break;
     }
@@ -68,8 +57,6 @@ class Module {
   }
 
   public function scripts() {
-    global $internal_priveleges;
-    global $permissions;
     global $location;
     ?>
     <script>
@@ -110,6 +97,7 @@ class Module {
           data.zone.name=data.zone.id;
           data.zone.desc=data.zone.title;
           delete data.zone.id;
+          data.zone.privs={uncheck: true, value: data.zone.privs};
           card.setValue(data.zone);
           for(zoneclass in data.classes) {
             if(data.classes[zoneclass].length==0) {
@@ -121,7 +109,7 @@ class Module {
           }
           card.setValue(data.classes);
 <?php
-  if(!in_array('security_writer', $permissions['privs'])) {
+  if(!self::checkPriv('security_writer')) {
 ?>
           card.disable();
 <?php
@@ -222,7 +210,7 @@ class Module {
       }
 
 <?php
-  if(in_array('security_writer', $permissions['privs'])) {
+  if(self::checkPriv('security_writer')) {
 ?>
 
       function sbadd(e) {
@@ -264,16 +252,14 @@ class Module {
         var cont = null;
         obj = new widgets.list(security_cont, {id: 'privs', checkbox: true}, "Набор привилегий безопасности", "Задаёт набор привилегий для объектов, включенных в зону безопасности.<br>Если привилегии не назначены, набор привилегий наследуется исходя из текущих привилегий профиля безопасности.");
 <?php
-            $zonesmodule=getmoduleByNameSpace('core/seczones');
-            if($zonesmodule) {
-              $classes = $zonesmodule->getSeczoneClasses();
-              foreach($classes as $zoneclass) {
-                printf('dummyclasses.zone_%s = [];', $zoneclass['class']);
-                printf('cont = new widgets.section(objects_cont, null, "%s");', $zoneclass['name']);
-                printf('new widgets.list(cont, {id: "zone_%s"});', $zoneclass['class']);
-              }
+            $zonesmodule = new \core\SecZones();
+            $classes = $zonesmodule->getSeczoneClasses();
+            foreach($classes as $zoneclass) {
+              printf('dummyclasses.zone_%s = [];', $zoneclass['class']);
+              printf('cont = new widgets.section(objects_cont, null, "%s");', $zoneclass['name']);
+              printf('new widgets.list(cont, {id: "zone_%s"});', $zoneclass['class']);
             }
-            $privs = array_keys($internal_priveleges);
+            $privs = array_keys(self::$internal_priveleges);
             foreach($privs as $info) {
               switch($info) {
                 case "system_info": {
@@ -327,7 +313,7 @@ class Module {
               }
               printf('obj.setValue([{id: "%s", text: "%s"}]);', $info, $name);
             }
-  if(!in_array('security_writer', $permissions['privs'])) {
+  if(!self::checkPriv('security_writer')) {
 ?>
        card.disable();
 <?php

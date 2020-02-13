@@ -1,29 +1,25 @@
 <?php
 
-namespace core\dashboard\logins;
+namespace core;
 
-class Module {
+class LoginsDW extends DashboardWidget {
 
-  public function register() {
-    $result = array("path" => null, "menu" => 'Пользователи', "namespace" => 'manage/dashboard');
+  public static function info() {
+    $result = array("title" => 'Пользователи', "name" => 'logins');
     return $result;
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkPriv('system_info');
-//    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('system_info');
     return $result;
   }
 
   public function json() {
-    global $cache;
     $result = array();
-    if(checkPriv('security_reader')) {
+    if(self::checkPriv('security_reader')) {
       $result['logins'] = array();
-      $logins = $cache->get('logins');
+      $logins = $this->cache->get('logins');
       foreach($logins as $login) {
         if($login['profilename']=='') {
           switch($login['profile']) {
@@ -35,7 +31,7 @@ class Module {
             case 'manager': $login['profilename']='Руководитель'; break;
           }
         }
-        if(checkEffectivePriv('security_role', $login['profile'], 'security_reader')) $result['logins'][]=$login;
+        if(self::checkEffectivePriv('security_role', $login['profile'], 'security_reader')) $result['logins'][]=$login;
       }
     }
     return $result;

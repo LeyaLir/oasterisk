@@ -1,11 +1,8 @@
 <?php
 
-namespace confbridge\views\settings\rooms\group;
+namespace confbridge;
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
-
-class Module {
+class PersistentGroupSettings extends \core\ViewModule {
 
   public static function getValue(&$array, $key, $default) {
     if(isset($array[$key])) return $array[$key];
@@ -25,21 +22,18 @@ class Module {
     }
   }
 
-  public function register() {
-    $result = array("path" => 'settings/rooms/group', "menu" => array('Группы участников', 2, "oi oi-people"), "namespace" => 'confbridge/room');
-    return $result;
+  public static function getLocation() {
+    return 'settings/rooms/group';
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function getMenu() {
+    return array('Группы участников', 2, "oi oi-people");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= checkLicense('oasterisk-confbridge');
-    $result &= checkPriv('settings_reader');
-    return $result;
-  }
-
-  public function info() {
-    $result = array("name" => 'Группы участников', "class" => 'persistent_group', "room" => new self(), "reload" => "updatePersistentGroup()", "zoneclass" => 'confbridge_group');
+    $result &= self::checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
     return $result;
   }
 
@@ -47,41 +41,46 @@ class Module {
     return strcmp($a,$b);
   }
 
-  public static function &_getObjects() {
-    $groups = array();
-    $confmodule = getModuleByNameSpace('confbridge');
-    if($confmodule) {
-      $groups=$confmodule->getPersistentGroups();
-    }
-    usort($groups, array(__CLASS__, "ordergroup"));
-    foreach($groups as $groupkey => $group) {
-      $groups[$groupkey]=array('id' => $group, 'text' => $group);
-    }
-    return $groups;
+  public static function getZoneInfo() {
+    $result = array();
+    $result['zoneClass'] = 'confbridge_group';
+    $result['getObjects'] = function () {
+                              $groups = array();
+                              $confmodule = new \confbridge\ConfbridgeModule();
+                              if($confmodule) {
+                                $groups=$confmodule->getGroups();
+                              }
+                              usort($groups, array(__CLASS__, "ordergroup"));
+                              foreach($groups as $groupkey => $group) {
+                                $groups[$groupkey]=array('id' => $group, 'text' => $group);
+                              }
+                              return $groups;
+                            };
+    return $result;
   }
 
-  public function &getObjects() {
-    return self::_getObjects();
+  public static function getObjects() {
+    $getObjects = self::getZoneInfo()['getObjects'];
+    return $getObjects();
   }
 
   public function json() {
-    global $permissions;
-    $zonesmodule=getModuleByNameSpace('core/seczones');
+    $zonesmodule=getModuleByClass('\core\SecZones');
     if($zonesmodule) $zonesmodule->getCurrentSeczones();
     $result = array();
     switch($_GET['json']) {
       case "persistent-groups": {
-        $groups=self::_getObjects();
+        $groups=self::getObjects();
         foreach($groups as $group) {
-          if(checkEffectivePriv('confbridge_group', $group['id'], 'settings_reader')) $result['groups'][]=$group;
+          if(self::checkEffectivePriv('confbridge_group', $group['id'], 'settings_reader')) $result['groups'][]=$group;
         }
       } break;
       case "persistent-group": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_GET['id'])&&checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_reader')) { 
-          $reader = new IniReader();
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($_GET['id'])&&self::checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_reader')) { 
+          $reader = new \IniReader();
           $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
-          $result=$confmodule->getPersistentGroup('',$_GET['id']);
+          $result=$confmodule->getPersistentGroup($_GET['id']);
           foreach($result['users'] as $userkey => $user) {
             $result['users'][$userkey]['admin'] = false;
             $result['users'][$userkey]['marked'] = false;
@@ -98,28 +97,27 @@ class Module {
             }
           }
           $result['id']=$_GET['id'];
-          if($zonesmodule&&empty($permissions['zones'])) {
+          if($zonesmodule&&!self::checkZones()) {
             $result['zones']=$zonesmodule->getObjectSeczones('confbridge_group', $_GET['id']);
           }
-          $result['readonly']=!checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_writer');
+          $result['readonly']=!self::checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_writer');
         }
       } break;
       case "remove-persistent-group": {
-        $confmodule=getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_GET['id'])&&checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_writer')) { 
+        $confmodule=new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($_GET['id'])&&self::checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_writer')) { 
           if($zonesmodule) {
             foreach($zonesmodule->getObjectSeczones('confbridge_group', $_GET['id']) as $zone) {
               $zonesmodule->removeSeczoneObject($zone, 'confbridge_group', $_GET['id']);
             }
           }
           $result['success']=$confmodule->removePersistentGroup($_GET['id'])?1:0;
-          $rooms=$confmodule->getPersistentRooms();
-          global $ami;
+          $rooms=$confmodule->getRooms();
           foreach($rooms as $room) {
-            $group_cnt=$ami->DBget('conf_'.$room, 'groups');
+            $group_cnt=$this->ami->DBget('conf_'.$room, 'groups');
             $groups = array();
             for($i=1; $i<=$group_cnt; $i++) {
-              $groups[]=$ami->DBget('conf_'.$room, 'group_'.$i.'/id');
+              $groups[]=$this->ami->DBget('conf_'.$room, 'group_'.$i.'/id');
             }
             if(in_array($_GET['id'],$groups)) {
               $confmodule->cancelPersistentRoom($room);
@@ -129,10 +127,10 @@ class Module {
         }
       } break;
       case "save-persistent-group": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_POST['id'])&&checkEffectivePriv('confbridge_group', $_POST['id'], 'settings_writer')) { 
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($_POST['id'])&&self::checkEffectivePriv('confbridge_group', $_POST['id'], 'settings_writer')) { 
           if(isset($_POST['id'])&&($_POST['id']!='')&&($_POST['id']!=$_POST['new_id'])) {
-            if($zonesmodule&&empty($permissions['zones'])) {
+            if($zonesmodule&&!self::checkZones()) {
               foreach($zonesmodule->getObjectSeczones('confbridge_group', $_POST['id']) as $zone) {
                  $zonesmodule->removeSeczoneObject($zone, 'confbridge_group', $_POST['id']);
               }
@@ -151,7 +149,7 @@ class Module {
               }
             }
           }
-          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&empty($permissions['zones']))) {
+          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&!self::checkZones())) {
             $zones = $zonesmodule->getObjectSeczones('confbridge_group', $_POST['new_id']);
             foreach($zones as $zone) {
               $zonesmodule->removeSeczoneObject($zone, 'confbridge_group', $_POST['new_id']);
@@ -163,13 +161,12 @@ class Module {
           $result['id']=$_POST['new_id'];
           $result['success']=$confmodule->savePersistentGroup($_POST['id'], $_POST['new_id'], $_POST['users'])?1:0;
           if($result['success']) {
-            $rooms=$confmodule->getPersistentRooms();
-            global $ami;
+            $rooms=$confmodule->getRooms();
             foreach($rooms as $room) {
-              $group_cnt=$ami->DBGet('conf_'.$room, 'groups');
+              $group_cnt=$this->ami->DBGet('conf_'.$room, 'groups');
               $groups = array();
               for($i=1; $i<=$group_cnt; $i++) {
-                $groups[]=$ami->DBGet('conf_'.$room, 'group_'.$i.'/id');
+                $groups[]=$this->ami->DBGet('conf_'.$room, 'group_'.$i.'/id');
               }
               if(in_array($_POST['id'],$groups)) {
                 $confmodule->cancelPersistentRoom($room);
@@ -185,7 +182,6 @@ class Module {
 
   public function scripts() {
     global $location;
-    global $permissions;
     ?>
       <script>
       var card = null;
@@ -343,7 +339,7 @@ class Module {
       }
 
 <?php
-  if(checkPriv('settings_writer')) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbadd(e) {
@@ -374,9 +370,9 @@ class Module {
         obj = new widgets.input(card, {id: 'id', pattern: '[а-яА-Яa-zA-Z0-9«»_ -]+', placeholder: 'unique_id'}, "Наименование группы", "Наименовение группы участников конференц-комнат");
 <?php
         if(getModuleByPath('settings/security/seczones')) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
+          $zonesmodule=getModuleByClass('\core\SecZones');
           if($zonesmodule) $zonesmodule->getCurrentSeczones();
-          if($zonesmodule&&empty($permissions['zones'])) {
+          if($zonesmodule&&!self::checkZones()) {
             printf('var values = [];');
             foreach($zonesmodule->getSeczones() as $zone => $name) {
               printf('values.push({id: "%s", text: "%s"});', $zone, $name);
@@ -401,8 +397,8 @@ class Module {
   }
 
   public function render() {
-    $module=getModuleByPath('settings/rooms');
-    if($module&&$module->method_exists('dialog')) $module->dialog();
+    $module=new \confbridge\RoomsSettings();
+    if(method_exists($module, 'dialog')) $module->dialog();
     ?>
         <input type="password" hidden/>
     <?php

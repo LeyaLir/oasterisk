@@ -1,45 +1,42 @@
 <?php
 
-namespace core\views\dashboard;
+namespace core;
 
-
-class Module {
+class DashboardManage extends ViewModule {
 
   private static $dashboardmodules = null;
 
   protected static function init() {
     if(self::$dashboardmodules==null)
-       self::$dashboardmodules=getModulesByNameSpace('manage/dashboard');
+       self::$dashboardmodules=findModulesByClass('core\DashboardWidget');
   }
 
-  public function register() {
-    $result = array("path" => 'manage/dashboard', "menu" => array("Состояние", 0, "oi oi-pulse"), "namespace" => null);
+  public static function getLocation() {
+    return 'manage/dashboard';
+  }
+
+  public static function getMenu() {
+    return array("Состояние", 0, "oi oi-pulse");
+  }
+
+  public static function check() {
+    $result = self::checkPriv('system_info');
     return $result;
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
-    if($write) return true;
-    $result = checkPriv('system_info');
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-//    $result &= checkLicense('oasterisk-core');
-    return $result;
-  }
-
-  public function info() {
-    $result = array("zoneclass" => 'dashboard_panel');
-    return $result;
-  }
-
-  public function getObjects() {
-    self::init();
-    $result=array();
-    foreach(self::$dashboardmodules as $module) {
-      $menu=$module->getMenu();
-      $id=basename($module->getFilepath());
-      $result[]=array('id' => $id, 'text' => $menu);
-    }
+  public static function getZoneInfo() {
+    $result = array();
+    $result['zoneClass'] = 'dashboard_panel';
+    $result['getObjects'] = function () {
+                              self::init();
+                              $result=array();
+                              foreach(self::$dashboardmodules as $module) {
+                                $moduleclass=$module['class'];
+                                $info=$moduleclass::info();
+                                $result[]=array('id' => $info['name'], 'text' => $info['title']);
+                              }
+                              return $result;
+                            };
     return $result;
   }
 
@@ -54,13 +51,16 @@ class Module {
 
   public function json() {
     self::init();
-    global $ami;
-    global $permissions;
     $result = array();
     switch($_GET['json']) {
       case "manage": {
         foreach(self::$dashboardmodules as $module) {
-          if(checkEffectivePriv('dashboard_panel', basename($module->getFilepath()), 'system_info')) $result=array_merge($result,$module->json());
+          $moduleclass = $module['class'];
+          $info = $moduleclass::info();
+          if(self::checkEffectivePriv('dashboard_panel', $info['name'], 'system_info')) {
+            $module = new $moduleclass();
+            $result=array_merge($result,$module->json());
+          }
         }
       } break;
       case "events": {
@@ -74,7 +74,7 @@ class Module {
         $lastevent=time();
         while(true) {
           try {
-            $res=$ami->wait_response();
+            $res=$this->ami->wait_response();
             if(isset($res['Event'])&&(in_array($res['Event'],$_GET['events']))) self::ami_event($res['Event'], $res);
             $currentevent=time();
             if(($currentevent-$lastevent)>30) {
@@ -97,7 +97,12 @@ function updateStatus() {
   $.getJSON('/$location',{json: 'manage'}).done(function(data) {
 ");
     foreach(self::$dashboardmodules as $module) {
-      if(checkEffectivePriv('dashboard_panel', basename($module->getFilepath()), 'system_info')) $module->scripts();
+      $moduleclass = $module['class'];
+      $info = $moduleclass::info();
+      if(self::checkEffectivePriv('dashboard_panel', $info['name'], 'system_info')) {
+        $module = new $moduleclass();
+        $module->scripts();
+      }
     }
     printf("
   });
@@ -115,7 +120,12 @@ $(document).ready(function() {
     self::init();
     printf("<div class='card-deck'>\n");
     foreach(self::$dashboardmodules as $module) {
-      if(checkEffectivePriv('dashboard_panel', basename($module->getFilepath()), 'system_info')) $module->render();
+      $moduleclass = $module['class'];
+      $info = $moduleclass::info();
+      if(self::checkEffectivePriv('dashboard_panel', $info['name'], 'system_info')) {
+        $module = new $moduleclass();
+        $module->render();
+      }
     }
     printf("</div>\n");
   }

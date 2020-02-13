@@ -1,10 +1,8 @@
 <?php
 
-namespace core\security\dashboard;
+namespace core;
 
-require_once 'web/seczone.php';
-
-class Module extends \SecZone {
+class DashboardSecZone extends SecZone {
 
   protected static $zoneclass = 'dashboard_panel';
   protected static $zonename = 'Панель состояния';

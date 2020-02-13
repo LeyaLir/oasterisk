@@ -1,28 +1,16 @@
 <?php
 
-use Piwik\Ini\ExtenReader;
+namespace core;
 
-namespace core\dialplan\dialplan;
+class Dialplan extends Module {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/dialplan');
-    return $result;
+  public function reloadConfig() {
+    $this->ami->send_request('Command', array('Command' => 'dialplan reload'));
   }
 
-  public function check($write = false) {
-    return true;
-  }
-
-  public static function reloadConfig() {
-    global $ami;
-    $ami->send_request('Command', array('Command' => 'dialplan reload'));
-  }
-
-  public static function _getContexts() {
+  public function getContexts() {
     $list = array();
-    $reader = new \Piwik\Ini\ExtenReader();
+    $reader = new \ExtenReader();
     $data = $reader->readFile('/etc/asterisk/extensions.conf');
     $comments = $reader->readComments('/etc/asterisk/extensions.conf');
     foreach($data as $k => $v) {
@@ -30,18 +18,14 @@ class Module {
         $ctx['id'] = $k;
         $ctx['title'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
         $ctx['text'] = $ctx['title'];
-        if(checkEffectivePriv('dialplan_context', $k, 'dialplan_reader')) $list[]=$ctx;
+        if(self::checkEffectivePriv('dialplan_context', $k, 'dialplan_reader')) $list[]=$ctx;
       }
     }
     return $list;
   }
 
-  public function getContexts() {
-    return self::_getContexts();
-  }
-
-  public static function _getContext($context) {
-    $reader = new \Piwik\Ini\ExtenReader();
+  public function getContext($context) {
+    $reader = new \ExtenReader();
     $data = $reader->readFile('/etc/asterisk/extensions.conf');
     $comments = $reader->readComments('/etc/asterisk/extensions.conf');
     if(isset($data[$context])) {
@@ -53,16 +37,12 @@ class Module {
     return null;
   }
 
-  public function getContext($context) {
-    return self::_getContext($context);
-  }
-
-  public static function _saveContext($oldcontext,$context,$title,$extensions) {
+  public function saveContext($oldcontext,$context,$title,$extensions) {
     $result = false;
-    $reader = new \Piwik\Ini\ExtenReader();
+    $reader = new \ExtenReader();
     $data = $reader->readFile('/etc/asterisk/extensions.conf');
     $comments = $reader->readComments('/etc/asterisk/extensions.conf');
-    $writer = new \Piwik\Ini\ExtenWriter();
+    $writer = new \ExtenWriter();
     if(isset($oldcontext)&&($oldcontext!='')&&($oldcontext!=$context)) {
       if(isset($data[$context])) {
         $result['id']=';exists';
@@ -89,18 +69,13 @@ class Module {
     }
     $writer->comments=$comments;
     $result=file_put_contents('/etc/asterisk/extensions.conf', $writer->writeToString($data))?true:false;
-    if($result) self::reloadConfig();
+    if($result) $this->reloadConfig();
     return $result;
   }
 
-  public function saveContext($oldcontext,$context,$title,$extensions) {
-    return self::_saveContext($oldcontext,$context,$title,$extensions);
-  }
-
-  public static function _getApplications() {
-    global $ami;
+  public function getApplications() {
     $result = array();
-    $applist=$ami->Command('core show applications');
+    $applist=$this->ami->Command('core show applications');
     if(is_array($applist)) {
       if(isset($applist['data'])) $applist=$applist['data'];
       else return $result;
@@ -114,14 +89,9 @@ class Module {
     return $result;
   }
 
-  public function getApplications() {
-    return self::_getApplications();
-  }
-
-  public static function _getFunctions() {
-    global $ami;
+  public function getFunctions() {
     $result = array();
-    $funclist=$ami->Command('core show functions');
+    $funclist=$this->ami->Command('core show functions');
     if(is_array($funclist)) {
       if(isset($funclist['data'])) $funclist=$funclist['data'];
       else return $result;
@@ -142,11 +112,7 @@ class Module {
     return $result;
   }
 
-  public function getFunctions() {
-    return self::_getFunctions();
-  }
-
-  public static function fillParams($params, &$attributes, $parent=null) {
+  public function fillParams($params, &$attributes, $parent=null) {
     foreach($params as $param) {
        if(isset($param['paramsleft'])) {
          foreach($param['paramsleft'] as $paramleft) {
@@ -171,13 +137,13 @@ class Module {
          if(isset($param['sep'])) $attributes[$param['param']]['sep']=$param['sep'];
          if(isset($param['sepleft'])) $attributes[$param['param']]['sepleft']=$param['sepleft'];
          if(isset($param['optional'])) $attributes[$param['param']]['optional']=$param['optional'];
-         if(isset($param['paramsleft'])) self::fillParams($param['paramsleft'], $attributes, $param['param']);
-         if(isset($param['params'])) self::fillParams($param['params'], $attributes, $param['param']);
+         if(isset($param['paramsleft'])) $this->fillParams($param['paramsleft'], $attributes, $param['param']);
+         if(isset($param['params'])) $this->fillParams($param['params'], $attributes, $param['param']);
        }
     }
   }
 
-  public static function expandParams($params,&$index = null) {
+  public function expandParams($params,&$index = null) {
     $result=array();
     $sep=null;
     $leftsep=null;
@@ -222,7 +188,7 @@ class Module {
           $entry['sepleft']=$leftsep;
           $entry['sep']=$sep;
         }
-        $subarr=self::expandParams($params,$i);
+        $subarr=$this->expandParams($params,$i);
         foreach($subarr as $k => $v) {
           $subarr[$k]['optional']=true;
         }
@@ -272,7 +238,7 @@ class Module {
     return $result;
   }
 
-  public static function parseAppInfo($appinfo) {
+  public function parseAppInfo($appinfo) {
     $result=array();
     $result['params'] = array();
     $result['synopsis'] = '';
@@ -363,10 +329,10 @@ class Module {
       $result['seealso'][$k]=trim($v);
     }
     preg_match('/^([A-Za-z]+)\((.*)\)$/',$result['syntax'],$match);
-    $match=self::expandParams($match[2]);
+    $match=$this->expandParams($match[2]);
     $tmpattr=$result['params'];
     $result['params']=array();
-    self::fillParams($match,$result['params']);
+    $this->fillParams($match,$result['params']);
     foreach($tmpattr as $attr => $value) {
       if(isset($value['description'])) $result['params'][$attr]['description']=$value['description'];
       if(isset($value['options'])) $result['params'][$attr]['options']=$value['options'];
@@ -374,62 +340,52 @@ class Module {
     return $result;
   }
 
-  public static function _getApplication($appname) {
-    global $ami;
+  public function getApplication($appname) {
     $appname=mb_strtolower($appname);
-    $appmodule=getModuleByNameSpace('dialplan/applications/'.$appname);
+    $appmodule=getModulesByClass("dialplan\\${appname}Application");
     if($appmodule) {
       $result=$appmodule->getApplication();
     } else {
       $result = array();
-      $appinfo=$ami->Command('core show application '.$appname);
+      $appinfo=$this->ami->Command('core show application '.$appname);
       if(is_array($appinfo)) {
         if(isset($appinfo['data'])) $appinfo=$appinfo['data'];
         else return $result;
       }
       $appinfo=explode("\n",$appinfo);
-      $result=self::parseAppInfo($appinfo);
+      $result=$this->parseAppInfo($appinfo);
       if(!isset($result['name'])) $result['name']=$appname;
     }
     return $result;
   }
 
-  public function getApplication($appname) {
-    return self::_getApplication($appname);
-  }
-
-  public static function _getFunction($funcname) {
-    global $ami;
+  public function getFunction($funcname) {
     $funcname=mb_strtoupper($funcname);
-    $funcmodule=getModuleByNameSpace('dialplan/functions/'.$funcname);
+    $funcmodule=getModulesByClass("dialplan\${funcname}Function");
     if($funcmodule) {
       $result=$funcmodule->getFunction();
     } else {
       $result = array();
-      $funcinfo=$ami->Command('core show function '.$funcname);
+      $funcinfo=$this->ami->Command('core show function '.$funcname);
       if(is_array($funcinfo)) {
         if(isset($funcinfo['data'])) $funcinfo=$funcinfo['data'];
         else return $result;
       }
       $funcinfo=explode("\n",$funcinfo);
-      $result=self::parseAppInfo($funcinfo);
+      $result=$this->parseAppInfo($funcinfo);
       if(!isset($result['name'])) $result['name']=$funcname;
     }
     return $result;
   }
 
-  public function getFunction($funcname) {
-    return self::_getFunction($funcname);
-  }
-  
   public function json() {
     $result = array();
     switch($_GET['json']) {
       case "context-list": {
-        $result['contexts']=self::_getContexts();
+        $result['contexts']=$this->getContexts();
       } break;
       case "context-get": {
-        $result['context']=self::_getContext($_POST['context']);
+        $result['context']=$this->getContext($_POST['context']);
       } break;
       case "context-set": {
         $oldcontext=isset($_POST['oldcontext'])?$_POST['oldcontext']:null;
@@ -445,19 +401,19 @@ class Module {
           }
           $extents=$tmpextents;
         }
-        $result['success']=self::_saveContext($oldcontext,$context,$title,$extents);
+        $result['success']=$this->saveContext($oldcontext,$context,$title,$extents);
       } break;
       case "application-list": {
-        $result['applications']=self::_getApplications();
+        $result['applications']=$this->getApplications();
       } break;
       case "application-get": {
-        $result['application']=self::_getApplication($_POST['application']);
+        $result['application']=$this->getApplication($_POST['application']);
       } break;
       case "function-list": {
-        $result['functions']=self::_getFunctions();
+        $result['functions']=$this->getFunctions();
       } break;
       case "function-get": {
-        $result['function']=self::_getFunction($_POST['function']);
+        $result['function']=$this->getFunction($_POST['function']);
       } break;
     }
     return $result;

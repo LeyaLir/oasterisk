@@ -1,21 +1,17 @@
 <?php
 
-namespace ext_planfix\license;
+namespace planfix;
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'license');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return true;
-  }
+class PlanfixLicense extends \core\LicenseModule {
 
   public function info() {
     $agreement = file_get_contents(dirname(__FILE__).'/agreement.html');
-    $result = array("name" => 'Модуль интеграции с ПланФикс™', "codename" => 'oasterisk-planfix', "valid" => checkLicense('oasterisk-planfix'), "license" => getLicenseInfo('oasterisk-planfix'), "agreement" => $agreement);
+    $result = array();
+    $result['name'] = 'Модуль интеграции с ПланФикс™';
+    $result['codename'] = 'oasterisk-planfix';
+    $result['valid'] = self::checkLicense('oasterisk-planfix');
+    $result['license'] = self::getLicenseInfo('oasterisk-planfix');
+    $result['agreement'] = $agreement;
     return $result;
   }
 

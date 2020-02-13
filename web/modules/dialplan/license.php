@@ -1,21 +1,17 @@
 <?php
 
-namespace dialplan\license;
+namespace dialplan;
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'license');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return true;
-  }
+class DialplanLicense extends \core\LicenseModule {
 
   public function info() {
     $agreement = file_get_contents(dirname(__FILE__).'/agreement.html');
-    $result = array("name" => 'Модуль управления логикой работы', "codename" => 'oasterisk-dialplan', "valid" => checkLicense('oasterisk-dialplan'), "license" => getLicenseInfo('oasterisk-dialplan'), "agreement" => $agreement);
+    $result = array();
+    $result['name'] = 'Модуль управления логикой работы';
+    $result['codename'] = 'oasterisk-dialplan';
+    $result['valid'] = self::checkLicense('oasterisk-dialplan');
+    $result['license'] = self::getLicenseInfo('oasterisk-dialplan');
+    $result['agreement'] = $agreement;
     return $result;
   }
 

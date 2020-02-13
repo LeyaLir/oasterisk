@@ -1,36 +1,30 @@
 <?php
 
-namespace ext_planfix\views\settings\planfix;
+namespace planfix;
 
-class Module {
+class PlanfixSettings extends \core\ViewModule {
 
-  /**
-  * Регистрирует модуль в структуре проекта.<br>
-  * Путь доступа: settings/integration/planfix<br>
-  * Меню "Планфикс™"<br>
-  * Без пространства имен
-  */
-  public function register() {
-    $result = array("path" => 'settings/integration/planfix', "menu" => array("ПланФикс™", 1, "oi oi-flag"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/integration/planfix';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("ПланФикс™", 1, "oi oi-flag");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= checkLicense('oasterisk-planfix');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-planfix');
     return $result;
   }
 
   public function json() {
-    global $permissions;
     $result = array();
     switch($_GET['json']) {
       case "get-config": {
         $profle = array();
-        $reader = new \Piwik\Ini\ExtenReader();
+        $reader = new \ExtenReader();
         $data = $reader->readFile('/etc/asterisk/manager.conf');
         $comments = $reader->readComments('/etc/asterisk/manager.conf');
         $result['users']=array();
@@ -46,50 +40,54 @@ class Module {
         foreach($dialplan->getContexts() as $v) {
           $result['contexts'][] = array('id' => $v['id'], 'title' => $v['title']);
         }
-        $result['user']=getDB('integration/planfix','user');
-        $result['userpwd']=getDB('integration/planfix','userpwd');
-        $result['callcontext']=getDB('integration/planfix','context');
-        $result['extsimple']=(getDB('integration/planfix','simplemap')!='0');
+        $result['user']=self::getDB('integration/planfix','user');
+        $result['userpwd']=self::getDB('integration/planfix','userpwd');
+        $result['callcontext']=self::getDB('integration/planfix','context');
+        $result['extsimple']=(self::getDB('integration/planfix','simplemap')!='0');
         $result['extnum']=new \stdClass();
-        $extcount=getDB('integration/planfix','mapcount');
+        $extcount=self::getDB('integration/planfix','mapcount');
         for($i=0; $i<$extcount; $i++) {
-          $key=rawurldecode(getDB('integration/planfix','mapkey'.$i));
-          $value=rawurldecode(getDB('integration/planfix','mapval'.$i));
+          $key=rawurldecode(self::getDB('integration/planfix','mapkey'.$i));
+          $value=rawurldecode(self::getDB('integration/planfix','mapval'.$i));
           $result['extnum']->$key=$value;
         }
-        $result['localurl']=getDB('integration/planfix','localurl');
-        $result['sipdomain']=getDB('integration/planfix','domain');
+        $result['localurl']=self::getDB('integration/planfix','localurl');
+        $result['sipdomain']=self::getDB('integration/planfix','domain');
         if($result['sipdomain']=='') $result['sipdomain']=$_SERVER['SERVER_NAME'];
-        $result['planfixapi']=getDB('integration/planfix','apiurl');
+        $result['planfixapi']=self::getDB('integration/planfix','apiurl');
         if($result['planfixapi']=='') $result['planfixapi']='https://пользователь.planfix.ru/tel/api';
-        $result['planfixtoken']=getDB('integration/planfix','token');
-        $result['localtoken']=getDB('integration/planfix','localtoken');
+        $result['planfixtoken']=self::getDB('integration/planfix','token');
+        $result['localtoken']=self::getDB('integration/planfix','localtoken');
         if($result['localtoken']=='') {
           $result['localtoken']=sha1(random_bytes(4096));
-          setDB('integration/planfix','localtoken',$result['localtoken']);
+          self::setDB('integration/planfix','localtoken',$result['localtoken']);
         }
+        $result['planfixxmltoken']=self::getDB('integration/planfix','xmltoken');
+        $result['planfixxmlkey']=self::getDB('integration/planfix','xmlkey');
       } break;
       case "set-config": {
-        setDB('integration/planfix','user',$_POST['user']);
-        setDB('integration/planfix','userpwd',$_POST['userpwd']);
-        setDB('integration/planfix','context',$_POST['callcontext']);
-        setDB('integration/planfix','simplemap', ($_POST['extsimple']=='true')?'1':'0');
+        self::setDB('integration/planfix','user',$_POST['user']);
+        self::setDB('integration/planfix','userpwd',$_POST['userpwd']);
+        self::setDB('integration/planfix','context',$_POST['callcontext']);
+        self::setDB('integration/planfix','simplemap', ($_POST['extsimple']=='true')?'1':'0');
         $extnum=json_decode($_POST['extnum']);
-        setDB('integration/planfix','mapcount',count($extnum));
+        self::setDB('integration/planfix','mapcount',count($extnum));
         $i=0;
         foreach($extnum as $k => $v) {
-          setDB('integration/planfix','mapkey'.$i,rawurldecode($k));
-          setDB('integration/planfix','mapval'.$i,rawurldecode($v));
+          self::setDB('integration/planfix','mapkey'.$i,rawurldecode($k));
+          self::setDB('integration/planfix','mapval'.$i,rawurldecode($v));
           $i++;
         }
-        setDB('integration/planfix','localurl',$_POST['localurl']);
-        setDB('integration/planfix','domain',$_POST['sipdomain']);
-        setDB('integration/planfix','apiurl',$_POST['planfixapi']);
-        setDB('integration/planfix','token',$_POST['planfixtoken']);
+        self::setDB('integration/planfix','localurl',$_POST['localurl']);
+        self::setDB('integration/planfix','domain',$_POST['sipdomain']);
+        self::setDB('integration/planfix','apiurl',$_POST['planfixapi']);
+        self::setDB('integration/planfix','token',$_POST['planfixtoken']);
+        self::setDB('integration/planfix','xmltoken',$_POST['planfixxmltoken']);
+        self::setDB('integration/planfix','xmlkey',$_POST['planfixxmlkey']);
       } break;
       case "get-passwd": {
         if(in_array('security_reader', $permissions['privs'])) {
-          $reader = new \Piwik\Ini\ExtenReader();
+          $reader = new \ExtenReader();
           $data = $reader->readFile('/etc/asterisk/manager.conf');
           if(isset($data[$_GET['user']][';secret'])) {
             $result['passwd'][]=$data[$_GET['user']][';secret'];
@@ -101,7 +99,6 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
     ?>
     <script>
@@ -129,6 +126,8 @@ class Module {
           props.find('#planfix-api').val(data.planfixapi);
           props.find('#planfix-token').val(data.planfixtoken);
           props.find('#local-token').val(data.localtoken);
+          props.find('#planfix-xmltoken').val(data.planfixxmltoken);
+          props.find('#planfix-xmlkey').val(data.planfixxmlkey);
           $(props.find('#simpleprocess input').get(data.extsimple?0:1)).parent().button('toggle');
           mapsimple={};
           mapfull={};
@@ -150,6 +149,8 @@ class Module {
         data.extsimple = props.find('#simpleprocess input').get(0).checked;
         data.extnum=JSON.stringify(readMapList('#maplist'));
         data.localurl='https://'+window.location.host;
+        data.planfixxmltoken = props.find('#planfix-xmltoken').val();
+        data.planfixxmlkey = props.find('#planfix-xmlkey').val();
         $.ajax({ type: 'POST', url: '/<?=$location?>?json=set-config', dataType: 'json', data: data}).done(function(data) {
           showalert('success','Настройки успешно сохранены');
           updateConfig();
@@ -228,7 +229,7 @@ class Module {
       }
  
 <?php
-  if(in_array('settings_writer', $permissions['privs'])) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbapply(e) {
@@ -246,7 +247,7 @@ class Module {
 ?>
 
 <?php
-  if(in_array('security_reader', $permissions['privs'])) {
+  if(self::checkPriv('security_reader')) {
 ?>
       function getPasswd() {
         var props=$('#config-data');
@@ -376,6 +377,27 @@ class Module {
       <div class="input-group-append">
        <button class="btn btn-light text-dark" type="button" onClick='copytext(this);'><span class="oi oi-clipboard"></span></button>
       </div>
+     </div>
+    </div>
+   </div>
+  </div>
+ </div>
+ <div class="col-sm-12 col-md-6 pb-3">
+  <div class="card">
+   <div class="card-header">
+    Для XML API v1
+   </div>
+   <div class="card-body">
+    <div class="form-group row">
+     <label for="planfix-xmlkey" class="col form-label">Токен аутентификации</label>
+     <div class="col-12 col-md-7">
+      <input class="form-control" id="planfix-xmlkey">
+     </div>
+    </div>
+    <div class="form-group row">
+     <label for="planfix-xmltoken" class="col form-label">Токен авторизации</label>
+     <div class="col-12 col-md-7">
+      <input class="form-control" id="planfix-xmltoken">
      </div>
     </div>
    </div>

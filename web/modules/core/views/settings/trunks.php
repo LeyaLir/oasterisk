@@ -1,19 +1,20 @@
 <?php
 
-namespace core\views\settings\trunks;
+namespace core;
 
-class Module {
+class TrunksSettings extends MenuModule {
 
-  public function register() {
-    $result = array("path" => 'settings/trunks', "menu" => array("Транковые соединения", 2, "oi oi-globe"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/trunks';
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function getMenu() {
+    return array("Транковые соединения", 2, "oi oi-globe");
+  }
+
+  public static function check() {
     $result = true;
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -21,11 +22,8 @@ class Module {
     $result = array();
     switch($_GET['json']) {
       case "get-contexts": {
-        $dialplan=getModuleByNameSpace('core/dialplan');
-        $result['contexts']=array();
-        foreach($dialplan->getContexts() as $v) {
-          $result['contexts'][] = array('id' => $v['id'], 'text' => $v['title']);
-        }
+        $dialplan=getModuleByClass('core\Dialplan');
+        $result['contexts']=$dialplan->getContexts();
       } break;
     }
     return $result;

@@ -1,20 +1,21 @@
 <?php
 
-namespace confbridge\views\settings\rooms;
+namespace confbridge;
 
-class Module {
+class RoomsSettings extends \core\MenuModule {
 
-  public function register() {
-    $result = array("path" => 'settings/rooms', "menu" => array("Конференц-комнаты", 6, "oi oi-people"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/rooms';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("Конференц-комнаты", 6, "oi oi-people");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
@@ -22,34 +23,34 @@ class Module {
     $result = array();
     switch($_GET['json']) {
       case "get-sounds": {
-        $sounds=getModuleByNameSpace('core/sounds');
+        $sounds=new \core\Sounds();
         $result['sounds']=array();
         foreach($sounds->get() as $v => $dummy) {
           $result['sounds'][] = array('id' => $v, 'text' => $v);
         }
       } break;
       case "get-contexts": {
-        $dialplan=getModuleByNameSpace('core/dialplan');
+        $dialplan=new \core\Dialplan();
         $result['contexts']=array();
         foreach($dialplan->getContexts() as $v) {
           $result['contexts'][] = array('id' => $v['id'], 'text' => $v['title']);
         }
       } break;
       case "user-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/user']->json();
+        $module = new \confbridge\UserSettings();
+        $result=$module->json();
       } break;
       case "menu-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/menu']->json();
+        $module = new \confbridge\MenuSettings();
+        $result=$module->json();
       } break;
       case "room-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/room']->json();
+        $module = new \confbridge\RoomSettings();
+        $result=$module->json();
       } break;
       case "users": {
         $result = array();
-        $result['users'] = getAsteriskUsers();
+        $result['users'] = self::getAsteriskPeers();
         return $result;
       }
     }
@@ -57,7 +58,6 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
     ?>
     <script>

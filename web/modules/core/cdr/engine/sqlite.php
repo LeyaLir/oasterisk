@@ -1,25 +1,18 @@
 <?php
 
-namespace core\cdr\engine\sqlite;
+namespace core;
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'cdr/engine');
-    return $result;
-  }
+class SQLiteCdrEngine extends CdrEngine {
 
   public function info() {
-    $result = array("name" => 'sqlite', "title" => 'База данных SQLite', "engine" => new self());
-    return $result;
+    return array("name" => 'sqlite', "title" => 'База данных SQLite');
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function check() {
     $result = true;
-    $result &= isset($modules['cdr']['sqlite3_custom']);
-    $result &= checkPriv('cdr');
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkModule('cdr', 'sqlite3_custom', true);
+    $result &= self::checkPriv('cdr');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -55,58 +48,64 @@ class Module {
      action - Extra realtime operator action
     }
   */
-  public function cdr($from, $to) {
+  public function cdr(\DateTime $from, \DateTime $to) {
     $result = array();
     $sql = new \SQLite3('/var/log/asterisk/master.db', SQLITE3_OPEN_READONLY);
-    $stmt = $sql->prepare('select * from cdr where datetime(calldate) between datetime(:from) and datetime(:to) order by uniqueid asc, datetime(calldate) asc');
-    $stmt->bindValue(':from', $from->format('Y-m-d\TH:i:s'), SQLITE3_TEXT);
-    $stmt->bindValue(':to', $to->format('Y-m-d\TH:i:s'), SQLITE3_TEXT);
-    $res = $stmt->execute();
-    while($row = $res->fetchArray(SQLITE3_ASSOC)) {
-      $rowdata = array();
-      $rowdata['id']=$row['AcctId'];
-      $rowdata['uid']=$row['uniqueid'];
-      $rowdata['lid']=isset($row['linkedid'])?$row['linkedid']:null;
-      $rowdata['from']=new \DateTime($row['calldate']);
-      $rowdata['answer']=isset($row['callanswer'])?(new \DateTime($row['callanswer'])):null;
-      $rowdata['to']=isset($row['callend'])?(new \DateTime($row['callend'])):null;
-      $rowdata['seconds']=isset($row['billsec'])?$row['billsec']:null;
-      $rowdata['duration']=isset($row['duration'])?$row['duration']:null;
-      if(($rowdata['to']==null)&&($rowdata['duration']!=null)) $rowdata['to']=(clone $rowdata['from'])->add(new \DateInterval('PT'.$rowdata['duration'].'S'));;
-      if(($rowdata['answer']==null)&&($rowdata['to']!=null)&&($rowdata['seconds']!=null)) $rowdata['answer']=(clone $rowdata['to'])->sub(new \DateInterval('PT'.$rowdata['seconds'].'S'));
-      if(($rowdata['duration']==null)&&($rowdata['to']!=null)) $rowdata['duration']=getDateDiff($rowdata['from'], $rowdata['to']);
-      if(($rowdata['seconds']==null)&&($rowdata['answer']!=null)&&($rowdata['to']!=null)) $rowdata['seconds']=getDateDiff($rowdata['answer'], $rowdata['to']);
-      $rowdata['src']['channel']=$row['channel'];
-      $rowdata['src']['user']=$row['src'];
-      $rowdata['src']['num']='';
-      $rowdata['src']['name']='';
-      if(isset($row['clid']))
-        if(preg_match('/("(.+)"|([^ <>]+)|)\s*(<([a-z0-9.@_-]{0,})(>|)|)/',$row['clid'],$match)) {
-          if(empty($match[2])) $rowdata['src']['name']=mb_check_encoding($match[1])?$match[1]:'';
-            else $rowdata['src']['name']=mb_check_encoding($match[2])?$match[2]:'';
-          $rowdata['src']['num']=$match[5];
-          if(($rowdata['src']['name']=='""')||($rowdata['src']['num']==$rowdata['src']['name'])) $rowdata['src']['name']='';
-        };
-      $rowdata['dst']['channel']=$row['dstchannel'];
-      $rowdata['dst']['user']='';
-      $rowdata['dst']['num']='';
-      $rowdata['dst']['name']='';
-      if(isset($row['dstclid']))
-        if(preg_match('/("(.+)"|([^ <>]+)|)\s*(<([a-z0-9.@_-]{0,})(>|)|)/',$row['dstclid'],$match)) {
-          if(empty($match[2])) $rowdata['dst']['name']=mb_check_encoding($match[1])?$match[1]:'';
-            else $rowdata['dst']['name']=mb_check_encoding($match[2])?$match[2]:'';
-          $rowdata['dst']['num']=$match[5];
-          if(($rowdata['dst']['name']=='""')||($rowdata['dst']['num']==$rowdata['dst']['name'])) $rowdata['dst']['name']='';
-        };
-      $rowdata['entry']['exten']=isset($row['dst'])?$row['dst']:null;
-      $rowdata['entry']['context']=isset($row['dcontext'])?$row['dcontext']:null;
-      $rowdata['entry']['app']=$row['lastapp'];
-      $rowdata['entry']['data']=$row['lastdata'];
-      $rowdata['state']=strtolower($row['disposition']);
-      $rowdata['record']=isset($row['recordingfile'])?(empty($row['recordingfile'])?'':'/recording/'.rawurlencode(str_replace('/var/spool/asterisk/monitor/','',$row['recordingfile']))):'';
-      $rowdata['action']=isset($row['action'])?trim($row['action']," \t\n\r\0\x0B\"\'"):'';
-      if(empty($rowdata['dst']['num'])) $rowdata['dst']['num']=$rowdata['entry']['exten'];
-      $result[] = $rowdata;
+    if($sql) {
+      $stmt = @$sql->prepare('select * from cdr where datetime(calldate) between datetime(:from) and datetime(:to) order by uniqueid asc, datetime(calldate) asc');
+      $res = false;
+      if($stmt) {
+        $stmt->bindValue(':from', $from->format('Y-m-d\TH:i:s'), SQLITE3_TEXT);
+        $stmt->bindValue(':to', $to->format('Y-m-d\TH:i:s'), SQLITE3_TEXT);
+        $res = $stmt->execute();
+      }
+      if($res)
+      while($row = $res->fetchArray(SQLITE3_ASSOC)) {
+        $rowdata = array();
+        $rowdata['id']=$row['AcctId'];
+        $rowdata['uid']=$row['uniqueid'];
+        $rowdata['lid']=isset($row['linkedid'])?$row['linkedid']:null;
+        $rowdata['from']=new \DateTime($row['calldate']);
+        $rowdata['answer']=isset($row['callanswer'])?(new \DateTime($row['callanswer'])):null;
+        $rowdata['to']=isset($row['callend'])?(new \DateTime($row['callend'])):null;
+        $rowdata['seconds']=isset($row['billsec'])?$row['billsec']:null;
+        $rowdata['duration']=isset($row['duration'])?$row['duration']:null;
+        if(($rowdata['to']===null)&&($rowdata['duration']!==null)) $rowdata['to']=(clone $rowdata['from'])->add(new \DateInterval('PT'.$rowdata['duration'].'S'));;
+        if(($rowdata['answer']===null)&&($rowdata['to']!==null)&&($rowdata['seconds']!==null)) $rowdata['answer']=(clone $rowdata['to'])->sub(new \DateInterval('PT'.$rowdata['seconds'].'S'));
+        if(($rowdata['duration']===null)&&($rowdata['to']!==null)) $rowdata['duration']=getDateDiff($rowdata['from'], $rowdata['to']);
+        if(($rowdata['seconds']===null)&&($rowdata['answer']!==null)&&($rowdata['to']!==null)) $rowdata['seconds']=getDateDiff($rowdata['answer'], $rowdata['to']);
+        $rowdata['src']['channel']=$row['channel'];
+        $rowdata['src']['user']=$row['src'];
+        $rowdata['src']['num']='';
+        $rowdata['src']['name']='';
+        if(isset($row['clid']))
+          if(preg_match('/("(.+)"|([^ <>]+)|)\s*(<([a-z0-9.@_-]{0,})(>|)|)/',$row['clid'],$match)) {
+            if(empty($match[2])) $rowdata['src']['name']=mb_check_encoding($match[1])?$match[1]:'';
+              else $rowdata['src']['name']=mb_check_encoding($match[2])?$match[2]:'';
+            $rowdata['src']['num']=$match[5];
+            if(($rowdata['src']['name']=='""')||($rowdata['src']['num']==$rowdata['src']['name'])) $rowdata['src']['name']='';
+          };
+        $rowdata['dst']['channel']=$row['dstchannel'];
+        $rowdata['dst']['user']='';
+        $rowdata['dst']['num']='';
+        $rowdata['dst']['name']='';
+        if(isset($row['dstclid']))
+          if(preg_match('/("(.+)"|([^ <>]+)|)\s*(<([a-z0-9.@_-]{0,})(>|)|)/',$row['dstclid'],$match)) {
+            if(empty($match[2])) $rowdata['dst']['name']=mb_check_encoding($match[1])?$match[1]:'';
+              else $rowdata['dst']['name']=mb_check_encoding($match[2])?$match[2]:'';
+            $rowdata['dst']['num']=$match[5];
+            if(($rowdata['dst']['name']=='""')||($rowdata['dst']['num']==$rowdata['dst']['name'])) $rowdata['dst']['name']='';
+          };
+        $rowdata['entry']['exten']=isset($row['dst'])?$row['dst']:null;
+        $rowdata['entry']['context']=isset($row['dcontext'])?$row['dcontext']:null;
+        $rowdata['entry']['app']=$row['lastapp'];
+        $rowdata['entry']['data']=$row['lastdata'];
+        $rowdata['state']=strtolower($row['disposition']);
+        $rowdata['record']=isset($row['recordingfile'])?(empty($row['recordingfile'])?'':'/recording/'.rawurlencode(str_replace('/var/spool/asterisk/monitor/','',$row['recordingfile']))):'';
+        $rowdata['action']=isset($row['action'])?trim($row['action']," \t\n\r\0\x0B\"\'"):'';
+        if(empty($rowdata['dst']['num'])) $rowdata['dst']['num']=$rowdata['entry']['exten'];
+        $result[] = $rowdata;
+      }
     }
     return $result;
   }

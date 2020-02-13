@@ -1,29 +1,31 @@
 <?php
 
-namespace core\views\cdr\simple;
+namespace core;
 
-class Module {
+class SimpleCDR extends ViewModule {
 
   private static $cdrmodules = null;
   private static $cdrprocessor = null;
 
   protected static function init() {
     if(self::$cdrmodules==null)
-       self::$cdrmodules=getModulesByNameSpace('cdr/engine');
+       self::$cdrmodules=getModulesByClass('core\CdrEngine');
     if(self::$cdrprocessor==null)
-       self::$cdrprocessor=getModuleByNameSpace('cdr/processor');
+       self::$cdrprocessor=getModuleByClass('core\CdrProcessor');
   }
 
-  public function register() {
-    $result = array("path" => 'cdr/simple', "menu" => array("Простой журнал", 0, "oi oi-spreadsheet"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'cdr/simple';
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function getMenu() {
+    return array("Простой журнал", 0, "oi oi-spreadsheet");
+  }
+
+  public static function check($write = false) {
     $result = true;
-    $result &= checkPriv('cdr');
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('cdr');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 

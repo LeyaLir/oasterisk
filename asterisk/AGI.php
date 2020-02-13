@@ -26,11 +26,6 @@
 * @version 2.20
 */
 
-if (!class_exists('AGI_AsteriskManager'))
-{
-    require_once(dirname(__FILE__) . DIRECTORY_SEPARATOR . 'phpagi-asmanager.php');
-}
-
 define('AST_CONFIG_DIR', '/etc/asterisk/');
 define('AST_SPOOL_DIR', '/var/spool/asterisk/');
 define('AST_TMP_DIR', AST_SPOOL_DIR . '/tmp/');
@@ -102,7 +97,7 @@ class AGI
     /**
     * Asterisk Manager
     *
-    * @var AGI_AsteriskManager
+    * @var AMI
     * @access public
     */
     var $asmanager;
@@ -1555,7 +1550,7 @@ class AGI
     */
     function &new_AsteriskManager()
     {
-        $this->asm = new AGI_AsteriskManager(NULL, $this->config);
+        $this->asm = new AMI(NULL, $this->config);
         $this->asm->pagi =& $this;
         $this->config =& $this->asm->config;
         return $this->asm;

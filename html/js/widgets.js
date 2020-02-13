@@ -2410,9 +2410,13 @@ widgets.tree=class treeWidget extends baseWidget {
       this.checkbox=avalue.checkbox;
     }
     if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='tree-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.uncheck == 'undefined') {
-      avalue.uncheck=false;
+    if(typeof avalue.noclean == 'undefined') {
+      avalue.noclean = false;
     }
+    if(typeof avalue.uncheck == 'undefined') {
+      avalue.uncheck = false;
+    }
+    if(avalue.uncheck) avalue.noclean = true;
     if(typeof avalue.value != 'undefined') {
       if(avalue.value==null) avalue.value=[];
       for(var i=0; i<avalue.value.length; i++) {
@@ -2425,10 +2429,12 @@ widgets.tree=class treeWidget extends baseWidget {
         }
       }
       var addnew=false;
-      for(var i=0; i<avalue.value.length; i++) {
-        var cb=this.tree.getNodeById(avalue.value[i].id);
-        if(!cb) {
-          addnew=true;
+      if(!avalue.noclean) {
+        for(var i=0; i<avalue.value.length; i++) {
+          var cb=this.tree.getNodeById(avalue.value[i].id);
+          if(!cb) {
+            addnew=true;
+          }
         }
       }
       if(addnew) {
@@ -2437,7 +2443,8 @@ widgets.tree=class treeWidget extends baseWidget {
         if(this.checkbox) {
           if(avalue.uncheck) this.tree.uncheckAll();
           for(var i=0; i<avalue.value.length; i++) {
-            if(avalue.value[i].checked) this.tree.check(this.tree.getNodeById(avalue.value[i].id));
+            var node = this.tree.getNodeById(avalue.value[i].id);
+            if(node&&avalue.value[i].checked) this.tree.check(node);
           }
         }
       }

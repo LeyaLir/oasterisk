@@ -1,24 +1,22 @@
 <?php
 
-namespace core\security\role;
+namespace core;
 
-require_once 'web/seczone.php';
-
-class Module extends \SecZone {
+class GroupSecZone extends SecZone {
 
   protected static $zoneclass = 'security_role';
   protected static $zonename = 'Профили безопасности';
 
   public function getObjects($seczone) {
     $result = array();
-    $zone_cnt=getDB('seczone_persist/'.static::$zoneclass, 'count');
+    $zone_cnt=self::getDB('seczone_persist/'.static::$zoneclass, 'count');
     for($i=1; $i<=$zone_cnt; $i++) {
-      $id = getDB('seczone_persist/'.static::$zoneclass, 'zone_'.$i.'/id');
+      $id = self::getDB('seczone_persist/'.static::$zoneclass, 'zone_'.$i.'/id');
       if($id==$seczone) {
-        $role_cnt=getDB('seczone_persist/'.static::$zoneclass.'/zone_'.$i, 'count');
+        $role_cnt=self::getDB('seczone_persist/'.static::$zoneclass.'/zone_'.$i, 'count');
         for($j=1; $j<=$role_cnt; $j++) {
-          $role_id = getDB('seczone_persist/'.static::$zoneclass.'/zone_'.$i, 'entry_'.$j.'/id');
-          $role = getRole($role_id);
+          $role_id = self::getDB('seczone_persist/'.static::$zoneclass.'/zone_'.$i, 'entry_'.$j.'/id');
+          $role = self::getRole($role_id);
           $title = $role['title'];
           switch($role_id) {
             case 'full_control': $title='Полный доступ'; break;

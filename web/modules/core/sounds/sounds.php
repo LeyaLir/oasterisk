@@ -1,19 +1,10 @@
 <?php
 
-namespace core\sounds\sounds;
+namespace core;
 
-class Module {
+class Sounds extends Module {
 
   private static $soundsdir = false;
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/sounds');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return true;
-  }
 
   private static function getsoundsdir() {
     if(is_dir('/usr/share/asterisk/sounds')) return '/usr/share/asterisk/sounds';
@@ -51,7 +42,7 @@ class Module {
     return $list;
   }
 
-  private static function getmaindir() {
+  private function getmaindir() {
     return self::getsoundsdir();
   }
 

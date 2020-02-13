@@ -31,7 +31,21 @@
         }).appendTo("head");
       }
     </script>
-    <title><?=$webmodules[$location]->getMenu()[0]?></title>
+    <title><?= $moduleclass::getMenu()[0] ?></title>
+      <?php
+       $locmodules = array();
+       $loc=explode('/',$location);
+       $locpath=array_shift($loc);
+       foreach($loc as $locpart) {
+         $locpath.='/'.$locpart;
+         $submodule = findModuleByPath($locpath);
+         if($submodule) {
+           $submoduleclass = $submodule['class'];
+           $submoduleobj =  new $submoduleclass();
+           $locmodules[] = array('path' => $submodule['path'], 'module' => $submoduleobj);
+         }
+       }
+      ?>
   </head>
   <body>
     <div class="modal fade" id='messagebox'>
@@ -90,11 +104,8 @@
      <div class="mx-3 container-fluid position-relative">
       <div id='root-content'>
       <?php
-       $loc=explode('/',$location);
-       $locpath=array_shift($loc);
-       foreach($loc as $locpart) {
-         $locpath.='/'.$locpart;
-         if(isset($webmodules[$locpath])&&$webmodules[$locpath]->method_exists('render')) $webmodules[$locpath]->render();
+       foreach($locmodules as $module) {
+         if(method_exists($module['module'], 'render')) $module['module']->render();
        }
       ?>
       </div>
@@ -102,8 +113,9 @@
        <p>Copyright © 2019 — <a href='https://oas.su/' target='_blank'>«OAS» LLC</a>
       <?php
        $version = null;
-       $path = explode('/',$webmodules[$location]->getFilepath());
+       $path = $locmodules[count($locmodules)-1]['path'];
        $locpath=dirname(__FILE__).'/modules/';
+       $path = explode('/', substr($path, strlen($locpath)));
        foreach($path as $pathpart) {
          $locpath.=$pathpart.'/';
          if(file_exists($locpath.'version')) {
@@ -171,13 +183,10 @@
         }
       });
     </script>
-    <?php
-       $loc=explode('/',$location);
-       $locpath=array_shift($loc);
-       foreach($loc as $locpart) {
-         $locpath.='/'.$locpart;
-         if(isset($webmodules[$locpath])&&$webmodules[$locpath]->method_exists('scripts')) $webmodules[$locpath]->scripts();
+      <?php
+       foreach($locmodules as $module) {
+         if(method_exists($module['module'], 'scripts')) $module['module']->scripts();
        }
-     ?>
+      ?>
   </body>
 </html>

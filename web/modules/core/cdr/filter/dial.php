@@ -1,16 +1,19 @@
 <?php
 
-namespace core\cdr\filter\dial;
+namespace core;
 
-class Module {
+class DialCdrFilter extends CdrFilter {
 
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'cdr/filter');
-    return $result;
+  public static function check($write = false) {
+    return self::checkLicense('oasterisk-core');
   }
 
-  public function check($write = false) {
-    return checkLicense('oasterisk-core');
+  public function apps() {
+    return array();
+  }
+
+  public function filter($data) {
+    return $false;
   }
 
 }

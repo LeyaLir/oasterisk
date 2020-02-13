@@ -29,23 +29,23 @@ require 'web/modules.php';
 $privileges = array();
 
 function startProcessing() {
-  global $agi;
-  global $cache;
+  global $_AGI;
+  global $_CACHE;
   global $webmodules;
   global $location;
-  $agi = new AGI();
+  $_AGI = new \AGI();
 
-  $cache = new Memcached;
-  $cache->addServer('localhost',0);
+  $_CACHE = new Memcached;
+  $_CACHE->addServer('localhost',0);
 
-  if(isset($agi)) {
-    $webmodules = getModules();
+  if(isset($_AGI)) {
+    updateModules();
     $modules = getModulesByNamespace($location);
     if(count($modules)>0) {
       session_write_close();
       $retcode=0;
       foreach($modules as $module) {
-        $retcode|=$module->agi();
+        if(method_exists($module, 'agi')) $retcode|=$module->agi();
       }
       return $retcode;
     } else {
@@ -54,11 +54,11 @@ function startProcessing() {
   }
 }
 
-unset($agi);
+unset($_AGI);
 
 $agi_return=200;
 
-if(!isset($agi)) {
+if(!isset($_AGI)) {
   $agi_return = startProcessing();
 }
 

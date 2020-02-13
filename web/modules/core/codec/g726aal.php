@@ -1,32 +1,24 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\g726aal;
+class g726aalCodec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
+  public static function check($write = false) {
     global $modules;
     $result = true;
-    $result &= isset($modules['format']['g726'])&&$modules['format']['g726']['loaded'];
+    $result &= self::checkModule('format', 'g726', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => 'G.726 AAL', "class" => 'g726aal', "codec" => new self());
+    $result = array("title" => 'G.726 AAL', "name" => 'g726aal');
     return $result;
   }
 
   public function getProp() {
     $props = array();
-    $reader = new \Piwik\Ini\IniReader();
+    $reader = new \IniReader();
     $data = $reader->readFile('/etc/asterisk/codecs.conf');
     $propinfo = array();
     if(isset($data['g726aal'])) $propinfo = $data['g726aal'];
@@ -38,8 +30,8 @@ class Module {
   }
 
   public function setProp($props) {
-    $reader = new \Piwik\Ini\IniReader();
-    $writer = new \Piwik\Ini\IniWriter();
+    $reader = new \IniReader();
+    $writer = new \IniWriter();
     try {
       $data = $reader->readFile('/etc/asterisk/codecs.conf');
     } catch(\Exception $e) {

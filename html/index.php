@@ -19,55 +19,38 @@ $managecmds = array();
 $permissions = array();
 
 function startProcessing() {
-  global $ami;
-  global $cache;
-  global $managecmds;
-  global $permissions;
-  global $modules;
-  global $webmodules;
+  global $_AMI;
+  global $_CACHE;
+  global $_MANAGECMDS;
   global $location;
-  $ami = new AGI_AsteriskManager();
-  if(!$ami->connect('127.0.0.1',$_SESSION['login'],$_SESSION['passwd'])) {
+  $_AMI = new \AMI();
+  if(!$_AMI->connect('127.0.0.1', $_SESSION['login'], $_SESSION['passwd'])) {
     error_log('not connected');
-    $ami = null;
-    unset($ami);
+    unset($_AMI);
+    unset($GLOBALS['_AMI']);
   }
-  $cache = new Memcached;
-  $cache->addServer('localhost',0);
 
-  if(isset($ami)) {
-    $managecmds = $ami->listCommands();
-    array_shift($managecmds);
-    array_shift($managecmds);
-    $managecmds=array_keys($managecmds);
-    if(!isset($_SESSION['permissions'])) $_SESSION['permissions']=getPermissions($_SESSION['login']); //Cache effective permissions to session
-    $permissions=$_SESSION['permissions'];
-//unset($_SESSION['permissions']); // Debug: disable permissions caching
-    $modules = getAsteriskModules();
-    $webmodules = getModules();
+  if(isset($_AMI)) {
+    $_CACHE = new \Memcached;
+    $_CACHE->addServer('localhost',0);
+    $_MANAGECMDS = $_AMI->listCommands();
+    array_shift($_MANAGECMDS);
+    array_shift($_MANAGECMDS);
+    $_MANAGECMDS=array_keys($_MANAGECMDS);
+    updateModules();
+    $module = findModuleByPath($location);
     if(!isset($_GET['json'])) {
-      if(!isset($webmodules[$location])) {
-        $location=getSiblingModule($location);
+      if(!$module) {
+        $newlocation = getSiblingPath($location);
+        if($newlocation) $location = $newlocation;
+        $module = findModuleByPath($location);
       }
     }
-    $logins=$cache->get('logins');
-    if(!$logins) $logins=array();
-    $loginkey=-1;
-    $currtime=time();
-    $sid=session_id();
-    foreach($logins as $loginid => $logindata) {
-      if($logindata['sessionid']==$sid) $loginkey=$loginid;
-      if($logindata['lastlogin']+60<$currtime) unset($logins[$loginid]);
-    }
-    sort($logins);
-    $ip=$_SERVER['REMOTE_ADDR'];
-    if(isset($_SERVER['HTTP_X_REAL_IP'])) $ip=$_SERVER['HTTP_X_REAL_IP'];
-    if($loginkey==-1) $loginkey=count($logins);
-    if(isset($permissions['name'])) $logins[$loginkey] = array('sessionid' => $sid, 'login' => $_SESSION['login'], 'ip' => $ip, 'profile' => $permissions['role'], 'profilename' => $permissions['rolename'], 'lastlogin' => $currtime, 'name' => $permissions['name']);
-    $cache->set('logins',$logins,0,62);
-    if(isset($webmodules[$location])) {
+    if($module) {
+      $moduleclass=$module['class'];
+      $module=new $moduleclass();
       session_write_close();
-      if(checkScope($location)&&$webmodules[$location]->check(isset($_GET['json']))) {
+      if($moduleclass::checkScope($location)) {
         if(isset($_GET['json'])) {
           $json_result=array();
           $loc=explode('/',$location);
@@ -75,7 +58,8 @@ function startProcessing() {
           foreach($loc as $locpart) {
             if($locpath!='') $locpath.='/';
             $locpath.=$locpart;
-            if(isset($webmodules[$locpath])&&$webmodules[$locpath]->method_exists('json')) $json_result+=$webmodules[$locpath]->json();
+            $submodule = getModuleByPath($locpath);
+            if($submodule&&method_exists($submodule, 'json')) $json_result+=$submodule->json();
           }
           if(isset($json_result['content'])&&iset($json_result['content-type'])) {
             header('Content-Type: ' . $json_result['content-type']);
@@ -104,19 +88,18 @@ function startProcessing() {
       }
     }
     try {
-      $ami->disconnect();
+      $_AMI->disconnect();
     } catch(\Exception $e) {
       ;
     }
   }
 }
 
-unset($ami);
 if(isset($_SESSION['login'])) {
   startProcessing();
 }
 
-if(!isset($ami)) {
+if(!isset($_AMI)) {
   if(isset($_GET['json'])&&($_GET['json']=='login')) {
     if(isset($_GET['login'])) {
       $_SESSION['login'] = $_GET['login'];

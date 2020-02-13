@@ -1,50 +1,19 @@
 <?php
 
-use Piwik\Ini\ExtenReader;
+namespace dahdi;
 
-namespace chan_dahdi\users;
-
-class Module {
-
-  public function register() {
-    $result = array("path" => 'settings/trunks/e1', "menu" => array('E1',1), "namespace" => 'channel/user');
-    return $result;
-  }
+class DahdiPeer extends \core\ChannelPeer {
 
   public function info() {
-    $result = array("name" => 'E1', "class" => 'dahdi', "trunk" => new self(), "zoneclass" => 'dahdi');
-    return $result;
+    return array("title" => 'E1', "name" => 'dahdi');
   }
 
-  public function check($write = false) {
-    return checkLicense('oasterisk-e1');
+  public static function check() {
+    return self::checkLicense('oasterisk-e1');
   }
 
-  public function getObjects() {
-    global $ami;
-    $peers = array();
-    $reader = new \Piwik\Ini\ExtenReader();
-    $data = $reader->readFile('/etc/asterisk/chan_dahdi.conf');
-    foreach($data as $k => $v) {
-      $user = expandSection($data, $k);
-      if(isset($user[';dahdichan'])) {
-        $peer=array();
-        if(isset($user[';description'])) {
-          $peer['text']=$user[';description'];
-        } else {
-          $peer['text']=$k;
-        }
-        if(isset($user[';group'])) {
-          $peer['id']='g'.$user[';group'];
-          $peers[]=$peer;
-        }
-      }
-    }
-    return $peers;
-  }
-
-  public function getUsers() {
-    global $ami;
+  public function getPeers() {
+    global $_AMI;
 /*    $users = array();
     $users = $ami->send_request('DAHDIShowChannels', array());*/
     $peers = array();
@@ -79,10 +48,10 @@ class Module {
         $peers[]=$peer;
       }
     }*/
-    $reader = new \Piwik\Ini\ExtenReader();
+    $reader = new \ExtenReader();
     $data = $reader->readFile('/etc/asterisk/chan_dahdi.conf');
     foreach($data as $k => $v) {
-      $user = expandSection($data, $k);
+      $user = self::expandSection($data, $k);
       if(isset($user[';dahdichan'])) {
         $peer=array();
         $peer['type']='DAHDI';
@@ -109,7 +78,7 @@ class Module {
           }
           $peer['mode']='peer';
         }
-        if(checkEffectivePriv('dahdi', $peer['login'], 'settings_reader')) $peers[]=$peer;
+        if(self::checkEffectivePriv('dahdi', $peer['login'], 'settings_reader')) $peers[]=$peer;
       }
     }
     return $peers;

@@ -1,16 +1,11 @@
 <?php
 
-namespace confbridge\cdr\filter\confbridge;
+namespace confbridge;
 
-class Module {
+class ConfbridgeCdrFilter extends \core\CdrFilter {
 
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'cdr/filter');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return checkLicense('oasterisk-confbridge');
+  public static function check() {
+    return self::checkLicense('oasterisk-confbridge');
   }
 
   public function apps() {
@@ -79,7 +74,7 @@ class Module {
                   }
                 }
               }
-              if(!checkEffectivePriv('confbridge_room', $room, 'cdr')) unset($records[$data['record']]);
+              if(!self::checkEffectivePriv('confbridge_room', $room, 'cdr')) unset($records[$data['record']]);
             } break;
           }
         }
@@ -106,7 +101,7 @@ class Module {
           if(($key!=$data['record'])&&($records[$key]['entry']['app']=='ConfBridge')&&($records[$key]['uid']!=$record['uid'])) {
             $params=explode(',',$records[$key]['entry']['data']);
             $recroom=$params[0];
-            if(($recroom==$room)&&($records[$key]['from']>=$record['from'])&&($records[$key]['from']<=$record['to'])) {
+            if(($recroom==$room)&&($records[$key]['from']>=$record['from'])&&($records[$key]['from']<=(clone $record['to'])->add(new \DateInterval('PT2S')))) {
               if($records[$key]['to']>$record['to']) {
                 $record['to']=clone $records[$key]['to'];
                 $record['duration']=getDateDiff($record['from'], $record['to']);
@@ -202,7 +197,7 @@ class Module {
             }
           }
         }
-        if(!checkEffectivePriv('confbridge_room', $room, 'cdr')) unset($records[$data['record']]);
+        if(!self::checkEffectivePriv('confbridge_room', $room, 'cdr')) unset($records[$data['record']]);
         return true;
       } break;
     }

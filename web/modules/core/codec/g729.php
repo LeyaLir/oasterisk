@@ -1,26 +1,18 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\g729;
+class g729Codec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
+  public static function check($write = false) {
     global $modules;
     $result = true;
-    $result &= isset($modules['format']['g729'])&&$modules['format']['g729']['loaded'];
+    $result &= self::checkModule('format', 'g729', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => 'G.729', "class" => 'g729', "codec" => new self());
+    $result = array("title" => 'G.729', "name" => 'g729');
     return $result;
   }
 

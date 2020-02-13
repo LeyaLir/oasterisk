@@ -1,26 +1,18 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\mp3;
+class mp3Codec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
+  public static function check($write = false) {
     global $modules;
     $result = true;
-    $result &= isset($modules['format']['mp3'])&&$modules['format']['mp3']['loaded'];
+    $result &= self::checkModule('format', 'mp3', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => 'MPEG I Layer 3', "class" => 'mp3', "codec" => new self());
+    $result = array("title" => 'MPEG I Layer 3', "name" => 'mp3');
     return $result;
   }
 

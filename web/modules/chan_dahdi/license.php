@@ -1,21 +1,17 @@
 <?php
 
-namespace chan_dahdi\license;
+namespace dahdi;
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'license');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return true;
-  }
+class DahdiLicense extends \core\LicenseModule {
 
   public function info() {
     $agreement = file_get_contents(dirname(__FILE__).'/agreement.html');
-    $result = array("name" => 'Модуль каналов E1/T1', "codename" => 'oasterisk-e1', "valid" => checkLicense('oasterisk-e1'), "license" => getLicenseInfo('oasterisk-e1'), "agreement" => $agreement);
+    $result = array();
+    $result['name'] = 'Модуль каналов E1/T1';
+    $result['codename'] = 'oasterisk-e1';
+    $result['valid'] = self::checkLicense('oasterisk-e1');
+    $result['license'] = self::getLicenseInfo('oasterisk-e1');
+    $result['agreement'] = $agreement;
     return $result;
   }
 

@@ -1,21 +1,21 @@
 <?php
 
-namespace core\views\settings\codecs;
+namespace core;
 
-class Module {
+class CodecsSettings extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'settings/codecs', "menu" => array("Параметры кодеков", 9, "oi oi-pulse"), "namespace" => 'core/codecs');
-    return $result;
+  public static function getLocation() {
+    return 'settings/codecs';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("Параметры кодеков", 9, "oi oi-pulse");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= checkPriv('settings_reader');
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -24,12 +24,13 @@ class Module {
       $result = null;
     else
       $result = array();
-    $codecs = getModulesByNameSpace('core/codec');
+    $codecs = getModulesByClass('core\Codec');
     foreach($codecs as $module) {
       $info = $module->info();
-      if(!isset($info['format'])) $info['format']=$info['class'];
+      $info['codec'] = $module;
+      if(!isset($info['title'])) $info['title']=$info['class'];
       if(isset($codec)) {
-         if($info['format']==$codec) $result=$info;
+         if($info['name']==$codec) $result=$info;
       } else $result[] = $info;
     }
     return $result;
@@ -37,35 +38,35 @@ class Module {
 
   private function hasClass(&$codecs, $class) {
     foreach($codecs as $codec) 
-      if($codec['class']==$class) return true;
+      if($codec['name']==$class) return true;
     return false;
   }
 
   public function getByClass($codec=null) {
     if(isset($codec))
       $result = null;
-    else   
+    else
       $result = array();
-    $codecs = getModulesByNameSpace('core/codec');
+    $codecs = getModulesByClass('core\Codec');
     foreach($codecs as $module) {
       $info = $module->info();
-      $info['name'] = trim(preg_replace('/\(.*\)/','',$info['name']));
+      $info['codec'] = $module;
+      $info['title'] = trim(preg_replace('/\(.*\)/','',$info['title']));
       if(isset($codec)) {
-         if($info['class']==$codec) $result=$info;
+         if($info['title']==$codec) $result=$info;
       } else {
-         if(!self::hasClass($result, $info['class'])) $result[] = $info;
+         if(!self::hasClass($result, $info['name'])) $result[] = $info;
       }
     }
     return $result;
   }
 
   public function json() {
-    global $permissions;
     $result = array();
     switch($_GET['json']) {
       case "codec": {
         if(isset($_GET['class'])) {
-          $codec = self::get($_GET['class']);
+          $codec = $this->get($_GET['class']);
           if($codec) {
             $result['info']=$codec;
             $result['html']=$codec['codec']->render();
@@ -75,8 +76,8 @@ class Module {
       } break;
       case "set": {
         $result['status']=false;
-        if(isset($_GET['class'])&&isset($_GET['props'])&&in_array('settings_writer', $permissions['privs'])) {
-          $codec = self::get($_GET['class']);
+        if(isset($_GET['class'])&&isset($_GET['props'])&&self::checkPriv('settings_writer')) {
+          $codec = $this->get($_GET['class']);
           if($codec) {
             $result['status']=$codec['codec']->setProp($_GET['props']);
           }
@@ -87,13 +88,12 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
-    $codecs = self::get();
+    $codecs = $this->get();
     ?>
     <script>
       var current_codec=null;
-    
+
       function saveCodec(codec) {
         var props = $('#codec-properties input');
         var proplist = [];
@@ -129,7 +129,7 @@ class Module {
           props.find('[data-toggle="tooltip"]').tooltip();
           props.find('[data-toggle="popover"]').popover();
 <?php
-  if(!in_array('settings_writer', $permissions['privs'])) {
+  if(!self::checkPriv('settings_writer')) {
 ?>
           props.find('input').prop('disabled',true);
 <?php
@@ -139,7 +139,7 @@ class Module {
       }
 
 <?php
-  if(in_array('settings_writer', $permissions['privs'])) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbapply(e) {
@@ -165,7 +165,7 @@ class Module {
         var items=[];
     <?php
       foreach($codecs as $codec) {
-        if(method_exists($codec['codec'],'render')) printf("items.push({id: '%s', title: '%s'});\n",$codec['format'],$codec['name']);
+        if(method_exists($codec['codec'],'render')) printf("items.push({id: '%s', title: '%s'});\n",$codec['name'],$codec['title']);
       }
     ?> 
         rightsidebar_set('#sidebarRightCollapse', items);

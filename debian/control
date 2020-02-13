@@ -18,7 +18,8 @@ Depends: asterisk,
          php-xml,
          memcached,
          php-memcached | php7.0-memcached | php7.2-memcached,
-         php-mbstring
+         php-mbstring,
+         php-mysql | php7.0-mysql | php7.0-mariadb
 Conflicts: elastics,
            freepbx,
            asterisknow

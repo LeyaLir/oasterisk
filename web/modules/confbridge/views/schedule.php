@@ -1,25 +1,20 @@
 <?php
 
-namespace confbridge\views\schedule;
+namespace confbridge;
 
+class ScheduleManage extends \core\ViewModule {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => 'manage/schedule', "menu" => array("Расписание конференций", 5, "oi oi-clock"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'manage/schedule';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
-    $result = checkPriv('system_info');
-    $result &= checkLicense('oasterisk-confbridge');
-    return $result;
+  public static function getMenu() {
+    return array("Расписание конференций", 5, "oi oi-clock");
   }
 
-  public function info() {
-    $result = array("zoneclass" => 'dashboard_panel');
+  public static function check($write = false) {
+    $result = self::checkPriv('system_info');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
@@ -60,12 +55,10 @@ class Module {
   }
 
   public function json() {
-    global $ami;
-    global $permissions;
     $result = array();
     switch($_GET['json']) {
       case 'schedule': {
-        $confmodule=getModuleByNamespace('confbridge');
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $shedules=array();
           $path='/var/spool/asterisk/outgoing';
@@ -100,13 +93,13 @@ class Module {
               }
               if(!isset($result['schedule'][$roomid][$entryid])) continue;
               if($entry['group']=='') {
-                $result['schedule'][$roomid][$entryid]['callerid']=getDB('conf_'.$roomid, 'user_'.$entry['user'].'/callerid');
-                $result['schedule'][$roomid][$entryid]['chan']=getDB('conf_'.$roomid, 'user_'.$entry['user'].'/chan');
-                $result['schedule'][$roomid][$entryid]['extnum']=getDB('conf_'.$roomid, 'user_'.$entry['user'].'/extnum');
+                $result['schedule'][$roomid][$entryid]['callerid']=self::getDB('conf_'.$roomid, 'user_'.$entry['user'].'/callerid');
+                $result['schedule'][$roomid][$entryid]['chan']=self::getDB('conf_'.$roomid, 'user_'.$entry['user'].'/chan');
+                $result['schedule'][$roomid][$entryid]['extnum']=self::getDB('conf_'.$roomid, 'user_'.$entry['user'].'/extnum');
               } else {
-                $result['schedule'][$roomid][$entryid]['callerid']=getDB('group_'.$entry['group'], 'user_'.$entry['user'].'/callerid');
-                $result['schedule'][$roomid][$entryid]['chan']=getDB('group_'.$entry['group'], 'user_'.$entry['user'].'/chan');
-                $result['schedule'][$roomid][$entryid]['extnum']=getDB('group_'.$entry['group'], 'user_'.$entry['user'].'/extnum');
+                $result['schedule'][$roomid][$entryid]['callerid']=self::getDB('group_'.$entry['group'], 'user_'.$entry['user'].'/callerid');
+                $result['schedule'][$roomid][$entryid]['chan']=self::getDB('group_'.$entry['group'], 'user_'.$entry['user'].'/chan');
+                $result['schedule'][$roomid][$entryid]['extnum']=self::getDB('group_'.$entry['group'], 'user_'.$entry['user'].'/extnum');
               }
               if(!(($result['schedule'][$roomid][$entryid]['time']>=$mintime)&&($result['schedule'][$roomid][$entryid]['time']<($_GET['date']+86400)))) unset($result['schedule'][$roomid][$entryid]);
             }
@@ -117,7 +110,7 @@ class Module {
         }
       } break;
       case 'reschedule': {
-        $confmodule=getModuleByNamespace('confbridge');
+        $confmodule = new \confbridge\ConfbridgeModule();
         $result['status']='failed';
         if($confmodule) {
           if(isset($_GET['userid'])) {
@@ -134,7 +127,7 @@ class Module {
         }
       } break;
       case 'reset': {
-        $confmodule=getModuleByNamespace('confbridge');
+        $confmodule = new \confbridge\ConfbridgeModule();
         $result['status']='failed';
         if($confmodule) {
           $rooms=$confmodule->getPersistentRooms();

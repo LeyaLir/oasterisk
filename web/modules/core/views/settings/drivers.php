@@ -1,21 +1,22 @@
 <?php
 
-namespace core\views\settings\drivers;
+namespace core;
 
-class Module {
+class DriversSettings extends MenuModule {
 
   private static $drivermodules = null;
 
-  public function register() {
-    $result = array("path" => 'settings/drivers', "menu" => array("Канальные драйверы", 1, "oi oi-cog"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/drivers';
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function getMenu() {
+    return array("Канальные драйверы", 1, "oi oi-cog");
+  }
+
+  public static function check() {
     $result = true;
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -23,11 +24,8 @@ class Module {
     $result = array();
     switch($_GET['json']) {
       case "get-contexts": {
-        $dialplan=getModuleByNameSpace('core/dialplan');
-        $result['contexts']=array();
-        foreach($dialplan->getContexts() as $v) {
-          $result['contexts'][] = array('id' => $v['id'], 'text' => $v['title']);
-        }
+        $dialplan=getModuleByClass('core\Dialplan');
+        $result['contexts'] = $dialplan->getContexts();
       } break;
     }
     return $result;

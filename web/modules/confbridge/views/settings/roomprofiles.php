@@ -1,20 +1,21 @@
 <?php
 
-namespace confbridge\views\settings\roomprofiles;
+namespace confbridge;
 
-class Module {
+class RoomProfilesSettings extends \core\MenuModule {
 
-  public function register() {
-    $result = array("path" => 'settings/roomprofiles', "menu" => array("Профили конф.-комнат", 6, "oi oi-layers"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/roomprofiles';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("Профили конф.-комнат", 6, "oi oi-layers");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
@@ -22,14 +23,14 @@ class Module {
     $result = array();
     switch($_GET['json']) {
       case "get-sounds": {
-        $sounds=getModuleByNameSpace('core/sounds');
+        $sounds=new \core\Sounds();
         $result['sounds']=array();
         foreach($sounds->get() as $v => $dummy) {
           $result['sounds'][] = array('id' => $v, 'text' => $v);
         }
       } break;
       case "get-contexts": {
-        $dialplan=getModuleByNameSpace('core/dialplan');
+        $dialplan=new \core\Dialplan();
         $result['contexts']=array();
         foreach($dialplan->getContexts() as $v) {
           $result['contexts'][] = array('id' => $v['id'], 'text' => $v['title']);

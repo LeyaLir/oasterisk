@@ -1,11 +1,8 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace confbridge;
 
-namespace confbridge\views\settings\roomprofiles\menu;
-
-class Module {
+class MenuSettings extends \core\ViewModule {
 
   public static function getValue(&$array, $key, $default) {
     if(isset($array[$key])) return $array[$key];
@@ -25,62 +22,64 @@ class Module {
     }
   }
 
-  public function register() {
-    $result = array("path" => 'settings/roomprofiles/menu', "menu" => array('Профили меню', 3, "oi oi-menu"), "namespace" => 'confbridge/roomprofile');
-    return $result;
+  public static function getLocation() {
+    return 'settings/roomprofiles/menu';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array('Профили меню', 3, "oi oi-menu");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= checkPriv('settings_reader');
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'Профили меню', "class" => 'menu', "room" => new self(), "zoneclass" => 'confbridge_profile');
+  public static function getZoneInfo() {
+    $result = array();
+    $result['zoneClass'] = 'confbridge_profile';
+    $result['getObjects'] = function () {
+                              $reader = new \IniReader();
+                              $data = $reader->readFile('/etc/asterisk/confbridge.conf');
+                              $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
+                              $profiles=array();
+                              foreach($data as $k => $v) {
+                                if(isset($v['type'])&&($v['type']=='menu')) {
+                                  $profile=array();
+                                  $profile['id'] = $k;
+                                  $profile['text'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
+                                  $profiles[]=$profile;
+                                }
+                              }
+                              return $profiles;
+                            };
     return $result;
   }
 
-  public static function &_getObjects() {
-    $reader = new \Piwik\Ini\IniReader();
-    $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-    $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-    $profiles=array();
-    foreach($data as $k => $v) {
-      if(isset($v['type'])&&($v['type']=='menu')) {
-        $profile=array();
-        $profile['id'] = $k;
-        $profile['text'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
-        $profiles[]=$profile;
-      }
-    }
-    return $profiles;
-  }
-
-  public function getObjects() {
-    return self::_getObjects();
+  public static function getObjects() {
+    $getObjects = self::getZoneInfo()['getObjects'];
+    return $getObjects();
   }
 
   public function json() {
     global $permissions;
-    $zonesmodule=getModuleByNameSpace('core/seczones');
+    $zonesmodule=getModuleByClass('core\SecZones');
     if($zonesmodule) $zonesmodule->getCurrentSeczones();
     $result = array();
     switch($_GET['json']) {
       case "menu-profiles": {
         $result['profiles'] = array();
-        $profiles=self::_getObjects();
+        $profiles=self::getObjects();
         foreach($profiles as $profile) {
-          if(checkEffectivePriv('confbridge_profile', $profile['id'], 'settings_reader')) $result['profiles'][]=array('id' => $profile['id'], 'title' => $profile['text']);
+          if(self::checkEffectivePriv('confbridge_profile', $profile['id'], 'settings_reader')) $result['profiles'][]=array('id' => $profile['id'], 'title' => $profile['text']);
         }
       } break;
       case "menu-profile": {
-        if(isset($_GET['menu'])&&checkEffectivePriv('confbridge_profile', $_GET['menu'], 'settings_reader')) {
+        if(isset($_GET['menu'])&&self::checkEffectivePriv('confbridge_profile', $_GET['menu'], 'settings_reader')) {
           $profile = array();
-          $reader = new \Piwik\Ini\IniReader();
+          $reader = new \IniReader();
           $data = $reader->readFile('/etc/asterisk/confbridge.conf');
           $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
           if(isset($data[$_GET['menu']])) {
@@ -101,18 +100,18 @@ class Module {
               if($zonesmodule&&empty($permissions['zones'])) {
                 $profile['zones']=$zonesmodule->getObjectSeczones('confbridge_profile', $k);
               }
-              $profile['readonly']=!checkEffectivePriv('confbridge_profile', $k, 'settings_writer');
+              $profile['readonly']=!self::checkEffectivePriv('confbridge_profile', $k, 'settings_writer');
               $result=$profile;
             }
           }
         }
       } break;
       case "set-menu-profile": {
-        if(isset($_GET['id'])&&checkEffectivePriv('confbridge_profile', $_GET['id'], 'settings_writer')) {
-          $reader = new \Piwik\Ini\IniReader();
+        if(isset($_GET['id'])&&self::checkEffectivePriv('confbridge_profile', $_GET['id'], 'settings_writer')) {
+          $reader = new \IniReader();
           $data = $reader->readFile('/etc/asterisk/confbridge.conf');
           $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-          $writer = new \Piwik\Ini\IniWriter();
+          $writer = new \IniWriter();
           if(isset($_GET['orig_id'])&&($_GET['orig_id']!='')&&($_GET['orig_id']!=$_GET['id'])) {
             if(isset($data[$_GET['id']])) {
               $result['profile_id']=';exists';
@@ -144,7 +143,7 @@ class Module {
             }
           }
           $data[$_GET['id']]=array();
-          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&empty($permissions['zones']))) {
+          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&!self::checkZones())) {
             $zones = $zonesmodule->getObjectSeczones('confbridge_profile', $_GET['id']);
             foreach($zones as $zone) {
               $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
@@ -164,17 +163,16 @@ class Module {
           $comments[$_GET['id']][';title'] = $_GET['title'];
           $writer->comments=$comments;
           file_put_contents('/etc/asterisk/confbridge.conf', $writer->writeToString($data));
-          $confmodule = null;
-          foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+          $confmodule = new \confbridge\ConfbridgeModule();
           if($confmodule&&$confmodule->configReload()) {
             $result['profile_id']=$_GET['id'];
           }
         }
       } break;
       case "remove-menu-profile": {
-        if(isset($_GET['id'])&&checkEffectivePriv('confbridge_profile', $_GET['id'], 'settings_writer')) {
+        if(isset($_GET['id'])&&self::checkEffectivePriv('confbridge_profile', $_GET['id'], 'settings_writer')) {
           $result['profile_id']='';
-          $reader = new \Piwik\Ini\IniReader();
+          $reader = new \IniReader();
           $data = $reader->readFile('/etc/asterisk/confbridge.conf');
           if(isset($data[$_GET['id']])) {
             $v = $data[$_GET['id']];
@@ -186,11 +184,10 @@ class Module {
               }
               unset($data[$_GET['id']]);
               $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-              $writer = new \Piwik\Ini\IniWriter();
+              $writer = new \IniWriter();
               $writer->comments=$comments;
               file_put_contents('/etc/asterisk/confbridge.conf', $writer->writeToString($data));
-              $confmodule = null;
-              foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+              $confmodule = new \confbridge\ConfbridgeModule();
               if($confmodule&&$confmodule->configReload()) {
                 $result['profile_id']='';
               }
@@ -203,7 +200,6 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
     ?>
       <script>
@@ -687,7 +683,7 @@ class Module {
       }
 
 <?php
-  if(checkPriv('settings_writer')) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbadd(e) {
@@ -719,7 +715,7 @@ class Module {
         obj = new widgets.input(card, {id: 'desc'}, "Наименование меню");
 <?php
         if(getModuleByPath('settings/security/seczones')) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
+          $zonesmodule=getModuleByClass('core\SecZones');
           if($zonesmodule) $zonesmodule->getCurrentSeczones();
           if($zonesmodule&&empty($permissions['zones'])) {
             printf('var values = [];');

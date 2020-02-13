@@ -1,11 +1,8 @@
 <?php
 
-namespace confbridge\views\settings\rooms\room;
+namespace confbridge;
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
-
-class Module {
+class PersistentRoomSettings extends \core\ViewModule {
 
   public static function getValue(&$array, $key, $default) {
     if(isset($array[$key])) return $array[$key];
@@ -25,22 +22,18 @@ class Module {
     }
   }
 
-  public function register() {
-    $result = array("path" => 'settings/rooms/room', "menu" => array('Постоянные комнаты', 1, "oi oi-project"), "namespace" => 'confbridge/room');
-    return $result;
+  public static function getLocation() {
+    return 'settings/rooms/room';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array('Постоянные комнаты', 1, "oi oi-project");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= checkLicense('oasterisk-confbridge');
-    return $result;
-  }
-
-  public function info() {
-    $result = array("name" => 'Постоянные комнаты', "class" => 'persistent', "room" => new self(), "reload" => "updatePersistentRoom()", "zoneclass" => 'confbridge_room');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
@@ -48,39 +41,45 @@ class Module {
     return strcmp($a,$b);
   }
 
-  public static function &_getObjects() {
-    $rooms = array();
-    $confmodule = getModuleByNameSpace('confbridge');
-    if($confmodule) {
-      $rooms=$confmodule->getPersistentRooms();
-    }
-    usort($rooms, array(__CLASS__, "orderroom"));
-    foreach($rooms as $roomkey => $room) {
-      $rooms[$roomkey]=array('id' => $room, 'text' => $room);
-    }
-    return $rooms;
+  public static function getZoneInfo() {
+    $result = array();
+    $result['zoneClass'] = 'confbridge_room';
+    $result['getObjects'] = function () {
+                              $rooms = array();
+                              $confmodule = new \confbridge\ConfbridgeModule();
+                              if($confmodule) {
+                                $rooms=$confmodule->getRooms();
+                              }
+                              usort($rooms, array(__CLASS__, "orderroom"));
+                              foreach($rooms as $roomkey => $room) {
+                                $rooms[$roomkey]=array('id' => $room, 'text' => $room);
+                              }
+                              return $rooms;
+                            };
+    return $result;
   }
 
-  public function &getObjects() {
-    return self::_getObjects();
+  public static function getObjects() {
+    $getObjects = self::getZoneInfo()['getObjects'];
+    return $getObjects();
   }
 
   public function json() {
     global $permissions;
-    $zonesmodule=getModuleByNameSpace('core/seczones');
+    $zonesmodule=getModuleByClass('core\SecZones');
     if($zonesmodule) $zonesmodule->getCurrentSeczones();
     $result = array();
     switch($_GET['json']) {
       case "persistent-rooms": {
-        $rooms=self::_getObjects();
+        $rooms=self::getObjects();
         foreach($rooms as $room) {
-          if(checkEffectivePriv('confbridge_room', $room['id'], 'settings_reader')) $result['rooms'][]=$room;
+          if(self::checkEffectivePriv('confbridge_room', $room['id'], 'settings_reader')) $result['rooms'][]=$room;
         }
       } break;
       case "persistent-room": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_GET['id'])&&checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_reader')) { 
-          $reader = new IniReader();
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($_GET['id'])&&self::checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_reader')) { 
+          $reader = new \IniReader();
           $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
           $result=$confmodule->getPersistentRoom($_GET['id']);
           foreach($result['users'] as $userkey => $user) {
@@ -107,12 +106,12 @@ class Module {
           if($zonesmodule&&empty($permissions['zones'])) {
             $result['zones']=$zonesmodule->getObjectSeczones('confbridge_room', $_GET['id']);
           }
-          $result['readonly']=!checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_writer');
+          $result['readonly']=!self::checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_writer');
         }
       } break;
       case "remove-persistent-room": {
-        $confmodule=getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_GET['id'])&&checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_writer')) { 
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($_GET['id'])&&self::checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_writer')) { 
           if($zonesmodule) {
             foreach($zonesmodule->getObjectSeczones('confbridge_room', $_GET['id']) as $zone) {
               $zonesmodule->removeSeczoneObject($zone, 'confbridge_room', $_GET['id']);
@@ -123,8 +122,8 @@ class Module {
         }
       } break;
       case "save-persistent-room": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_POST['id'])&&checkEffectivePriv('confbridge_room', $_POST['id'], 'settings_writer')) { 
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($_POST['id'])&&self::checkEffectivePriv('confbridge_room', $_POST['id'], 'settings_writer')) { 
           if(isset($_POST['id'])&&($_POST['id']!='')&&($_POST['id']!=$_POST['new_id'])) {
             if($zonesmodule&&empty($permissions['zones'])) {
               foreach($zonesmodule->getObjectSeczones('confbridge_room', $_POST['id']) as $zone) {
@@ -145,7 +144,7 @@ class Module {
               }
             }
           }
-          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&empty($permissions['zones']))) {
+          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&!self::checkZones())) {
             $zones = $zonesmodule->getObjectSeczones('confbridge_room', $_POST['new_id']);
             foreach($zones as $zone) {
               $zonesmodule->removeSeczoneObject($zone, 'confbridge_room', $_POST['new_id']);
@@ -208,17 +207,16 @@ class Module {
         }
       } break;
       case "schedule-persistent-rooms": {
-        if(in_array('settings_writer', $permissions['privs'])) {
-          $confmodule = null;
-          foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        if(self::checkPriv('settings_writer')) {
+          $confmodule = new \confbridge\ConfbridgeModule();
           if($confmodule) {
             $result['success']=$confmodule->schedulePersistentRooms()?1:0;
           }
         }
       } break;
       case "persistent-groups": {
-        global $webmodules;
-        $result=$webmodules['settings/rooms/group']->json();
+        $module = getModuleByPath('settings/rooms/group');
+        $module->json();
       } break;
     }
     return $result;
@@ -226,7 +224,6 @@ class Module {
 
   public function scripts() {
     global $location;
-    global $permissions;
     ?>
       <script>
       var card=null;
@@ -411,7 +408,7 @@ class Module {
       }
 
 <?php
-  if(in_array('settings_writer', $permissions['privs'])) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbadd(e) {
@@ -443,7 +440,7 @@ class Module {
         obj = new widgets.input(card, {id: 'id', pattern: '[а-яА-Яa-zA-Z0-9«»_ -]+', placeholder: 'unique_id'}, "Наименование конференции", "Наименовение конференц-комнаты для оператора");
 <?php
         if(getModuleByPath('settings/security/seczones')) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
+          $zonesmodule=getModuleByClass('core\SecZones');
           if($zonesmodule) $zonesmodule->getCurrentSeczones();
           if($zonesmodule&&empty($permissions['zones'])) {
             printf('var values = [];');
@@ -510,8 +507,8 @@ class Module {
   }
 
   public function render() {
-    $module=getModuleByPath('settings/rooms');
-    if($module&&$module->method_exists('dialog')) $module->dialog();
+    $module=new \confbridge\RoomsSettings();
+    if(method_exists($module, 'dialog')) $module->dialog();
     ?>
         <input type="password" hidden/>
     <?php

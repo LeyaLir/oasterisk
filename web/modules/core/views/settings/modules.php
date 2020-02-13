@@ -1,12 +1,15 @@
 <?php
 
-namespace core\views\settings\modules;
+namespace core;
 
-class Module {
+class ModulesSettings extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'settings/modules', "menu" => array("Загружаемые модули", 10, "oi oi-puzzle-piece"), "namespace" => 'settings/modules');
-    return $result;
+  public static function getLocation() {
+    return 'settings/modules';
+  }
+
+  public static function getMenu() {
+    return array("Загружаемые модули", 10, "oi oi-puzzle-piece");
   }
 
   public static function _getModuleDesc() {
@@ -264,14 +267,11 @@ class Module {
     return self::_getModuleDesc();
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function check($write = false) {
     $result = true;
-    $result &= in_array('system_info', $permissions['privs']);
-    $result &= in_array('settings_reader', $permissions['privs']);
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('system_info');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -280,9 +280,7 @@ class Module {
   }
 
   public function json() {
-    global $permissions;
-    global $modules;
-    global $cache;
+    $modules = self::getAsteriskModules();
     $result = array();
     switch($_GET['json']) {
       case "list": {
@@ -300,11 +298,11 @@ class Module {
         $result['description']=self::_getModuleDesc();
       } break;
       case "set": {
-        if(isset($_POST['autoload'])&&in_array('settings_writer', $permissions['privs'])) {
-          $reader = new \Piwik\Ini\ModuleReader();
+        if(isset($_POST['autoload'])&&self::checkPriv('settings_writer')) {
+          $reader = new \ModuleReader();
           $data = $reader->readFile('/etc/asterisk/modules.conf');
           $comments = $reader->readComments('/etc/asterisk/modules.conf');
-          $writer = new \Piwik\Ini\ModuleWriter();
+          $writer = new \ModuleWriter();
           $data['modules']=array();
           $data['modules'][';autoload']=$_POST['autoload']?'yes':'no';
           foreach($_POST['data'] as $section => $modules) {
@@ -322,14 +320,13 @@ class Module {
         }
         $writer->comments=$comments;
         $result['success']=file_put_contents('/etc/asterisk/modules.conf', $writer->writeToString($data))?true:false;
-        $cache->delete('modules');
+        $this->cache->delete('modules');
       } break;
     }
     return $result;
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
     ?>
     <script>
@@ -380,7 +377,7 @@ class Module {
               if(data.modules[section][module].mode=='load') state=2; else
               if(data.modules[section][module].mode=='preload') state=2;
               setState(check,state);
-<?php if(in_array('settings_writer', $permissions['privs'])) { ?>
+<?php if(self::checkPriv('settings_writer')) { ?>
                 orderList(section_list.get(0), function(e) { });
 <?php } else { ?>
                 $('#module-autoload').prop('disabled',true);
@@ -457,7 +454,7 @@ class Module {
       }
 
 <?php
-  if(in_array('settings_writer', $permissions['privs'])) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbapply(e) {

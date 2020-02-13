@@ -1,28 +1,27 @@
 <?php
 
-namespace core\views\settings\licenses;
+namespace core;
 
-class Module {
+class LicensesSettings extends ViewModule {
 
   private static $licensemodules = null;
 
   protected static function init() {
     if(self::$licensemodules==null)
-       self::$licensemodules=getModulesByNameSpace('license');
+       self::$licensemodules=getModulesByClass('core\LicenseModule');
   }
 
-  public function register() {
-    $result = array("path" => 'settings/licenses', "menu" => array("Лицензии", 12, "oi oi-badge"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/licenses';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("Лицензии", 12, "oi oi-badge");
+  }
+
+  public static function check($write = false) {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-//    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('settings_reader');
     return $result;
   }
 
@@ -36,17 +35,16 @@ class Module {
   public function json() {
 
     self::init();
-    global $permissions;
     $result = array();
     switch($_GET['json']) {
       case "upload": {
-        if(isset($_GET['codename'])&&isset($_GET['data'])&&in_array('settings_writer', $permissions['privs'])) {
+        if(isset($_GET['codename'])&&isset($_GET['data'])&&self::checkPriv('settings_writer')) {
           $result['success']=file_put_contents('../licensing/'.$_GET['codename'].'.crt',$_GET['data']);
         }
       }
       case "csr": {
         if(isset($_GET['codename'])&&in_array('settings_writer', $permissions['privs']))
-          $result['csr'] = urlencode(createRequest($_GET['codename']));
+          $result['csr'] = urlencode(self::createRequest($_GET['codename']));
       } break;
       case "list": {
         $list = array();
@@ -67,7 +65,6 @@ class Module {
 
   public function scripts() {
     self::init();
-    global $permissions;
     global $location;
     ?>
     <script>
@@ -141,7 +138,7 @@ class Module {
                 itembody.append('<span class="text-center w-100 d-block mb-2"><button class="d-inline-block btn btn-secondary btn-sm mt-2" onClick="showLicense(\''+encodeURI(data.licenses[i].name).replace(/\'/g,'\\\'')+'\', \''+encodeURI(data.licenses[i].agreement).replace(/\'/g,'\\\'')+'\')">Просмотреть соглашение</button></span>');
               } else {
                 if(data.licenses[i].license) item.addClass('bg-danger').addClass('text-white');
-<?php if(in_array('settings_writer', $permissions['privs'])) { ?>
+<?php if(self::checkPriv('settings_writer')) { ?>
                 itembody.append('<button class="btn btn-secondary mt-2" onClick="showLicense(\''+encodeURI(data.licenses[i].name).replace(/\'/g,'\\\'')+'\', \''+encodeURI(data.licenses[i].agreement).replace(/\'/g,'\\\'')+'\', function(e) { if(e==\'ok\') getCSR(\''+data.licenses[i].codename+'\')})">Запросить</button><input type="file" id="'+data.licenses[i].codename+'" class="custom-file-input" style="min-width:0px; max-width:0px;" onChange="upload(event,this)" accept=".crt,.cer"><button class="btn btn-info mt-2 float-right" onClick="$(event.target).prev().click()">Активировать</button>');
 <?php } else { ?>
                 itembody.append('<span class="text-center w-100 d-block mb-2"><button class="d-inline-block btn btn-secondary btn-sm mt-2" onClick="showLicense(\''+encodeURI(data.licenses[i].name).replace(/\'/g,'\\\'')+'\', \''+encodeURI(data.licenses[i].agreement).replace(/\'/g,'\\\'')+'\')">Просмотреть соглашение</button></span>');

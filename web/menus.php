@@ -1,5 +1,64 @@
 <?php
 
+  function menucmp(&$a, &$b) {
+   if($a['data'][1]==$b['data'][1]) {
+     if(isset($a['level'])&&isset($b['level'])&&($a['level']==$b['level'])) {
+       if($a['parent'][1]==$b['parent'][1]) {
+         if($a['data'][0]==$b['data'][0]) {
+           return 0;
+         }
+         return ($a['data'][0]<$b['data'][0])?-1:1;
+       }
+       return ($a['parent'][1]<$b['parent'][1])?-1:1;
+     }
+     if($a['data'][0]==$b['data'][0]) {
+       return 0;
+     }
+     return ($a['data'][0]<$b['data'][0])?-1:1;
+   }
+   return ($a['data'][1]<$b['data'][1])?-1:1;
+  }
+
+  function getSiblingPath($location) {
+     $modules = findModulesByClass('core\MenuModule');
+//     error_log('Location: '.$location);
+//     error_log(sprintf('loaded %d modules', count($modules)));
+     $tmpmenu = array('manage' => array(), 'settings' => array(), 'cdr' => array(), 'help' => array());
+     foreach($modules as $module) {
+       if(((strlen($location)===0)||(strpos($module['location'],$location)===0))) {
+         $subpath=explode('/', $module['location']);
+         array_pop($subpath);
+         $classname = $module['class'];
+         $islink = count($subpath)?method_exists($classname, 'render'):false;
+         $parentmodule = findModuleByPath(implode('/', $subpath));
+         $parentclassname = $parentmodule?$parentmodule['class']:null;
+//         error_log('module: '.$classname.' check: '.($classname::check()?'yes':'no').' scope: '.($classname::checkScope($module['location'])?'yes':'no'));
+         if($islink&&$classname::check()&&$classname::checkScope($module['location'])) $tmpmenu[$subpath[0]][$module['location']]=array('data' => $classname::getMenu(), 'islink' => $islink, 'level' => count($subpath), 'parent' => ($parentclassname?$parentclassname::getMenu():null));
+       }
+     }
+//     error_log(print_r($tmpmenu, true));
+     uasort($tmpmenu['manage'], 'menucmp');
+     uasort($tmpmenu['settings'], 'menucmp');
+     uasort($tmpmenu['cdr'], 'menucmp');
+     uasort($tmpmenu['help'], 'menucmp');
+     $section = null;
+     if(!empty($tmpmenu['manage'])) {
+       $section = 'manage';
+     } elseif(!empty($tmpmenu['settings'])) {
+       $section = 'settings';
+     } elseif(!empty($tmpmenu['cdr'])) {
+       $section = 'cdr';
+     } elseif(!empty($tmpmenu['help'])) {
+       $section = 'help';
+     }
+     $newlocation='';
+     if($section) {
+       reset($tmpmenu[$section]);
+       $newlocation = key($tmpmenu[$section]);
+     }
+     return $newlocation;
+  }
+
   function addMenu(&$menu, $link, $icon, $title, &$submenu=null, $active=false) {
      $menu[]=array('link' => $link, 'icon' => $icon, 'title' => $title, 'submenu' => &$submenu, 'active' => $active);
   }
@@ -50,46 +109,46 @@
   }
 
   function getMainMenu() {
-     global $permissions;
-     global $webmodules;
+     $webmodules = findModulesByClass('core\MenuModule');
      $tmpmenu = array();
      $maxpath=0;
      $hasmanage=false;
      $hassettings=false;
      $hascdr=false;
      $hashelp=false;
-     if($permissions['scope']==null) {
-       $hasmanage=true;
-       $hassettings=true;
-       $hascdr=true;
-       $hashelp=true;
-     } else {
-       foreach($permissions['scope'] as $scope) {
-         if(strpos($scope,'manage')===0) $hasmanage=true;
-         if(strpos($scope,'settings')===0) $hassettings=true;
-         if(strpos($scope,'cdr')===0) $hascdr=true;
-         if(strpos($scope,'help')===0) $hashelp=true;
+     if(count($webmodules)) {
+       $webmoduleclass = $webmodules[0]['class'];
+       $permissionscope = $webmoduleclass::getPermissionsScope();
+       if($permissionscope==null) {
+         $hasmanage=true;
+         $hassettings=true;
+         $hascdr=true;
+         $hashelp=true;
+       } else {
+         foreach($permissionscope as $scope) {
+           if(strpos($scope,'manage')===0) $hasmanage=true;
+           if(strpos($scope,'settings')===0) $hassettings=true;
+           if(strpos($scope,'cdr')===0) $hascdr=true;
+           if(strpos($scope,'help')===0) $hashelp=true;
+         }
        }
      }
      $anymanage=false;
      $anysettings=false;
      $anycdr=false;
      $anyhelp=false;
-     foreach($webmodules as $path => $module) {
-       if(!is_numeric($path)) {
-         $checkresult = $module->check();
-         if(strpos($path,'manage')===0) {
-           $anymanage |= $checkresult;
-         } else
-         if(strpos($path,'settings')===0) {
-           $anysettings |= $checkresult;
-         } else
-         if(strpos($path,'cdr')===0) {
-           $anycdr |= $checkresult;
-         } else
-         if(strpos($path,'help')===0) {
-           $anyhelp |= $checkresult;
-         }
+     foreach($webmodules as $module) {
+       $moduleclass=$module['class'];
+       $path = $module['location'];
+       $checkresult = $moduleclass::check();
+       if(strpos($path,'manage')===0) {
+         $anymanage |= $checkresult;
+       } elseif(strpos($path,'settings')===0) {
+         $anysettings |= $checkresult;
+       } elseif(strpos($path,'cdr')===0) {
+         $anycdr |= $checkresult;
+       } elseif(strpos($path,'help')===0) {
+         $anyhelp |= $checkresult;
        }
      }
      $hasmanage&=$anymanage;
@@ -107,18 +166,19 @@
   }
 
   function getLeftMenu() {
-     global $webmodules;
+     $webmodules = findModulesByClass('core\MenuModule');
      preg_match('/(\/[a-zA-Z-0-9\-]*)/','/'.$GLOBALS['location'],$match);
      $tmpmenu = array();
-     $maxpath=0;
-     foreach($webmodules as $path => $module) {
-       if(!is_numeric($path)) {
-         if(strpos('/'.$path,$match[1])===0) { //get root class menu only
-           $item = $module->getMenu();
-           $mp = substr_count($path, '/');
-           if($mp>$maxpath) $maxpath=$mp;
-           if($item) $tmpmenu[$path]=array('data' => $item, 'islink' => $module->method_exists('render'), 'submenu' => array());
-         }
+     $maxpath = 0;
+     $moduleclass = null;
+     foreach($webmodules as $module) {
+       $path = $module['location'];
+       $moduleclass = $module['class'];
+       if(strpos('/'.$path, $match[1])===0) { //get root class menu only
+         $item = $moduleclass::getMenu();
+         $mp = substr_count($path, '/');
+         if($mp > $maxpath) $maxpath=$mp;
+         if($item) $tmpmenu[$path]=array('data' => $item, 'islink' => method_exists($moduleclass, 'render'), 'submenu' => array());
        }
      }
      uasort($tmpmenu, 'menucmp');
@@ -142,7 +202,7 @@
              $submenu = &$menu;
            }
            if(is_array($submenu)) {
-             if((!$item['islink'])||checkScope($location)) addMenu($submenu,$item['islink']?('/'.$location):false, isset($item['data'][2])?$item['data'][2]:sprintf($base,mb_strtoupper(mb_substr($item['data'][0],0,3)),'100%'), $item['data'][0], $tmpmenu[$location]['submenu']);
+             if((!$item['islink'])||$moduleclass::checkScope($location)) addMenu($submenu,$item['islink']?('/'.$location):false, isset($item['data'][2])?$item['data'][2]:sprintf($base,mb_strtoupper(mb_substr($item['data'][0],0,3)),'100%'), $item['data'][0], $tmpmenu[$location]['submenu']);
            }
          }
        }

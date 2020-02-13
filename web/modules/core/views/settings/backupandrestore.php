@@ -1,10 +1,8 @@
 <?php
 
-namespace core\views\settings\backupandrestore;
+namespace core;
 
-use Piwik\Ini\IniReader;
-
-class Module {
+class BackupAndRestoreSettings extends ViewModule {
 
   private static $versions = array(
     '0.9' => array(__CLASS__, 'restore_09'),
@@ -14,35 +12,35 @@ class Module {
   private static $asteriskdb = null;
 
   protected static function init() {
+    global $_CACHE;
     if((self::$asterisketc==null)||(self::$asteriskdb==null)) {
-      global $cache;
-      self::$asterisketc=$cache->get('asterisketc');
-      self::$asteriskdb=$cache->get('asteriskdb');
+      self::$asterisketc=$_CACHE->get('asterisketc');
+      self::$asteriskdb=$_CACHE->get('asteriskdb');
       if((!self::$asterisketc)||(!self::$asteriskdb)) {
-        $reader = new IniReader();
+        $reader = new \IniReader();
         $data = $reader->readFile('/etc/asterisk/asterisk.conf');
         if(isset($data['directories']['astetcdir'])) self::$asterisketc=$data['directories']['astetcdir'];
         if(isset($data['directories']['astdbdir'])) self::$asteriskdb=$data['directories']['astdbdir'];
-        $cache->set('asterisketc',self::$asterisketc,60);
-        $cache->set('asteriskdb',self::$asteriskdb,60);
+        $_CACHE->set('asterisketc',self::$asterisketc,60);
+        $_CACHE->set('asteriskdb',self::$asteriskdb,60);
       }
     }
   }
 
-  public function register() {
-    $result = array("path" => 'settings/backupandrestore', "menu" => array("Резервные копии", 13, "oi oi-collapse-down"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/backupandrestore';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return array("Резервные копии", 13, "oi oi-collapse-down");
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= in_array('dialplan_reader', $permissions['privs']);
-    $result &= in_array('security_reader', $permissions['privs']);
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkPriv('dialplan_reader');
+    $result &= self::checkPriv('security_reader');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -194,8 +192,6 @@ class Module {
 
   public function json() {
     self::init();
-    global $permissions;
-    global $cache;
     $result = array();
     switch($_GET['json']) {
       case "upload": {
@@ -231,7 +227,7 @@ class Module {
         }
       } break;
       case "remove": {
-        if(isset($_GET['codename'])&&in_array('security_writer', $permissions['privs'])&&in_array('settings_writer', $permissions['privs'])&&in_array('dialplan_writer', $permissions['privs'])) {
+        if(isset($_GET['codename'])&&self::checkPriv('security_writer')&&self::checkPriv('settings_writer')&&self::checkPriv('dialplan_writer')) {
           $result['status'] = 'Fail';
           if(file_exists($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$_GET['codename'].'.zip')) {
              unlink($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$_GET['codename'].'.zip');
@@ -242,19 +238,18 @@ class Module {
       case "restore": {
         $result['status'] = 'Fail';
         $result['code'] = 500;
-        if(isset($_GET['codename'])&&in_array('security_writer', $permissions['privs'])&&in_array('settings_writer', $permissions['privs'])&&in_array('dialplan_writer', $permissions['privs'])) {
+        if(isset($_GET['codename'])&&self::checkPriv('security_writer')&&self::checkPriv('settings_writer')&&self::checkPriv('dialplan_writer')) {
           if(file_exists($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$_GET['codename'].'.zip')) {
             $metadata = self::get_metadata($_GET['codename'].'.zip');
             if($metadata) {
               if(isset(self::$versions[(string)$metadata->version])) {
                 if(self::$versions[(string)$metadata->version]($_GET['codename'].'.zip')) {
-                  global $ami;
                   try {
-                    $ami->send_request('Command', array('Command' => 'core restart gracefully'));
+                    $this->ami->send_request('Command', array('Command' => 'core restart gracefully'));
                   } catch(\Exception $e) {
                     ;
                   }
-                  $cache->delete('modules');
+                  $this->cache->delete('modules');
                   $result['status'] = 'Success';
                   $result['code'] = 0;
                 }
@@ -302,7 +297,6 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
     ?>
     <script>
@@ -337,7 +331,7 @@ class Module {
             backups.append('<li class="list-group-item list-group-item-light">Резервные копии</li>');
             for(var i = 0; i < data.backups.length; i++) {
 <?php
-  if(in_array('security_writer', $permissions['privs'])&&in_array('settings_writer', $permissions['privs'])&&in_array('dialplan_writer', $permissions['privs'])) {
+  if(self::checkPriv('security_writer')&&self::checkPriv('settings_writer')&&self::checkPriv('dialplan_writer')) {
 ?>
               backups.append('<li class="list-group-item list-group-item"><span class="badge badge-pill badge-secondary">'+getDateTime(new Date(data.backups[i].time))+'</span> '+data.backups[i].name+'<span class="btn-group right" style="top: 0.3rem;"><a href="/backups/'+data.backups[i].codename+'.zip" class="btn btn-primary">Скачать</a><button type="button" class="btn btn-warning" onClick="restoreConfig(\''+data.backups[i].codename+'\')">Восстановить</button><button type="button" class="btn btn-danger" onClick="deleteBackup(\''+data.backups[i].codename+'\')">Удалить</button></span</li>');
 <?php } else { ?>
@@ -409,7 +403,6 @@ class Module {
   }
 
   public function render() {
-    global $permissions;
     ?>
          <div class="modal fade" id="backup-dialog" tabindex="-1" role="dialog" aria-hidden="true">
            <div class="modal-dialog" role="document">

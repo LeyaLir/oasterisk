@@ -1,26 +1,23 @@
 <?php
 
-namespace core\dashboard\channels;
+namespace core;
 
-class Module {
+class ChannelsDW extends DashboardWidget {
 
-  public function register() {
-    $result = array("path" => null, "menu" => 'Вызовы', "namespace" => 'manage/dashboard');
+  public static function info() {
+    $result = array("title" => 'Вызовы', "name" => 'calls');
     return $result;
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkPriv('system_info');
-//    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('system_info');
     return $result;
   }
 
   public function json() {
     $result = array();
-    $result['calls'] = getAsteriskCalls();
+    $result['calls'] = self::getAsteriskCalls();
     return $result;
   }
 

@@ -1,24 +1,27 @@
 <?php
 
-namespace core\views\settings\security\users;
+namespace core;
 
-class Module {
+class UsersSecuritySettings extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'settings/security/users', "menu" => array("Пользователи", 1, "oi oi-key"), "namespace" => 'settings/security');
-    return $result;
+  public static function getLocation() {
+    return 'settings/security/users';
   }
 
-  public function mask2cidr($mask){
+  public static function getMenu() {
+    return array("Пользователи", 1, "oi oi-key");
+  }
+
+  public static function mask2cidr($mask){
     $long = ip2long($mask);
     $base = ip2long('255.255.255.255');
     return 32-log(($long ^ $base)+1,2);
   }
   
-  public function check($write = false) {
+  public static function check($write = false) {
     $result = true;
-    $result &= checkPriv('security_reader');
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('security_reader');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -46,18 +49,17 @@ class Module {
   }
 
   public function json() {
-    global $permissions;
     $result = array();
     switch($_GET['json']) {
       case "users": {
-        $reader = new \Piwik\Ini\ExtenReader();
+        $reader = new \ExtenReader();
         $data = $reader->readFile('/etc/asterisk/manager.conf');
         $comments = $reader->readComments('/etc/asterisk/manager.conf');
         $result['users']=array();
         foreach($data as $k => $v) {
           if(isset($v[';secret'])) { 
-            $profiledata = getPermissions($k);
-            if(checkEffectivePriv('security_role', $profiledata['role'], 'security_reader')) {
+            $profiledata = self::getPermissions($k);
+            if(self::checkEffectivePriv('security_role', $profiledata['role'], 'security_reader')) {
               $profile = array();
               $profile['id'] = $k;
               $profile['title'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
@@ -68,15 +70,15 @@ class Module {
       } break;
       case "user-get": {
         $profle = array();
-        $reader = new \Piwik\Ini\ExtenReader();
+        $reader = new \ExtenReader();
         $data = $reader->readFile('/etc/asterisk/manager.conf');
         $comments = $reader->readComments('/etc/asterisk/manager.conf');
         $result['user']=array();
         if(isset($data[$_GET['user']])) {
           $k=$_GET['user'];
           $v = $data[$k];
-          $profile = getPermissions($k);
-          if(checkEffectivePriv('security_role', $profile['role'], 'security_reader')) {
+          $profile = self::getPermissions($k);
+          if(self::checkEffectivePriv('security_role', $profile['role'], 'security_reader')) {
             $profile['id'] = $k;
             $profile['secret'] = self::getValue($v, ';secret', '');
             $profile['inform'] = (self::getValue($v, ';displayconnects', 'no')=='yes');
@@ -91,22 +93,22 @@ class Module {
             $profile['allow'] = $permit;
             $profile['title'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
             $result['user']=$profile;
-            $result['readonly']=!checkEffectivePriv('security_role', $profile['role'], 'security_writer');
+            $result['readonly']=!self::checkEffectivePriv('security_role', $profile['role'], 'security_writer');
           }
         }
       } break;
       case "user-set": {
         if(isset($_GET['id'])) {
-          $profiledata = getPermissions($_GET['id']);
-          if(checkEffectivePriv('security_role', $profiledata['role'], 'security_writer')&&
+          $profiledata = self::getPermissions($_GET['id']);
+          if(self::checkEffectivePriv('security_role', $profiledata['role'], 'security_writer')&&
              (!isset($_GET['role'])||
-              (isset($_GET['role'])&&checkEffectivePriv('security_role', $_GET['role'], 'security_writer'))
+              (isset($_GET['role'])&&self::checkEffectivePriv('security_role', $_GET['role'], 'security_writer'))
              )
             ) {
-            $reader = new \Piwik\Ini\ExtenReader();
+            $reader = new \ExtenReader();
             $data = $reader->readFile('/etc/asterisk/manager.conf');
             $comments = $reader->readComments('/etc/asterisk/manager.conf');
-            $writer = new \Piwik\Ini\ExtenWriter();
+            $writer = new \ExtenWriter();
             if(isset($_GET['orig_id'])&&($_GET['orig_id']!='')&&($_GET['orig_id']!=$_GET['id'])) {
               if(isset($data[$_GET['id']])) {
                 $result['id']=';exists';
@@ -137,14 +139,14 @@ class Module {
               break;
             }
             if(isset($_GET['role'])) {
-              if(($_SESSION['login']==$_GET['id'])&&($_GET['role']!=getPermissions($_GET['id'])['role'])) {
+              if(($_SESSION['login']==$_GET['id'])&&($_GET['role']!=self::getPermissions($_GET['id'])['role'])) {
                 $result['id']=';self';
                 break;
               } else {
                 self::setSectionValue($data, $_GET['id'], ';role', $_GET['role']);
-                $role=getRole($_GET['role']);
+                $role=self::getRole($_GET['role']);
                 if($role) {
-                  $rights=expandPrivs($role['privs']);
+                  $rights=self::expandPrivs($role['privs']);
                   if($rights) {
                     self::setSectionValue($data, $_GET['id'], ';read', implode(',',$rights['read']));
                     self::setSectionValue($data, $_GET['id'], ';write', implode(',',$rights['write']));
@@ -166,10 +168,10 @@ class Module {
       } break;
       case "user-remove": {
         if(isset($_GET['id'])) {
-          $profiledata = getPermissions($_GET['id']);
-          if(checkEffectivePriv('security_role', $profiledata['role'], 'security_writer')) {
+          $profiledata = self::getPermissions($_GET['id']);
+          if(self::checkEffectivePriv('security_role', $profiledata['role'], 'security_writer')) {
             $result['id']='';
-            $reader = new \Piwik\Ini\ExtenReader();
+            $reader = new \ExtenReader();
             $data = $reader->readFile('/etc/asterisk/manager.conf');
             if($_SESSION['login']==$_GET['id']) {
               $result['id']=';self';
@@ -180,7 +182,7 @@ class Module {
                 unset($data[$_GET['id']]);
                 $result['id']=$k;
                 $comments = $reader->readComments('/etc/asterisk/sip.conf');
-                $writer = new \Piwik\Ini\ExtenWriter();
+                $writer = new \ExtenWriter();
                 $writer->comments=$comments;
                 file_put_contents('/etc/asterisk/manager.conf', $writer->writeToString($data));
                 self::reloadConfig();
@@ -198,7 +200,6 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
     ?>
     <script>
@@ -356,7 +357,7 @@ class Module {
       }
 
 <?php
-  if(in_array('security_writer', $permissions['privs'])) {
+  if(self::checkPriv('security_writer')) {
 ?>
 
       function sbadd(e) {
@@ -398,7 +399,7 @@ class Module {
         obj = new widgets.iplist(card, {id: 'allow'}, "Разрешенные адреса", "Укажите адреса, с которых разрешен вход данному пользователю.");
 
 <?php
-  if(!checkPriv('security_writer')) {
+  if(!self::checkPriv('security_writer')) {
 ?>
     card.disable();
 <?php
@@ -413,10 +414,6 @@ class Module {
   }
 
   public function render() {
-    $roommodules=getModulesByNameSpace('settings/security');
-    foreach($roommodules as $module) {
-      if($module->method_exists('dialogs')) $module->dialogs();
-    }
     ?>
         <input type="password" hidden/>
     <?php

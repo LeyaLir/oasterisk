@@ -1,25 +1,19 @@
 <?php
 
-namespace core\cdr\cdr;
+namespace core;
 
-class Module {
+class CdrProcessor extends Module {
 
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'cdr/processor');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
   public function extrastates() {
     $result=array();
-    foreach(getModulesByNameSpace('cdr/filter') as $filter) {
-      if($filter->method_exists('states')) {
+    foreach(getModulesByClass('core\CdrFilter') as $filter) {
+      if(method_exists($filter, 'states')) {
         $result=array_merge($result, $filter->states());
       }
     }
@@ -27,18 +21,23 @@ class Module {
   }
 
   public function process($cdrdata) {
-    global $permissions;
     $haszones=false;
-    $zonesmodule=getmoduleByNameSpace('core/seczones');
-    if($zonesmodule) $zonesmodule->getCurrentSeczones();
-    if($zonesmodule&&!empty($permissions['zones'])) {
+    $zonesmodule=getModuleByClass('core\SecZones');
+    if($zonesmodule) $zones=$zonesmodule->getCurrentSeczones();
+    if($zonesmodule&&!empty($zones)) {
       $haszones=true;
+    }
+    $dialplan = getModuleByClass('core\Dialplan');
+    $contextlist = $dialplan->getContexts();
+    $contexts = array();
+    foreach($contextlist as $ctx) {
+      $contexts[$ctx['id']] = $ctx['title'];
     }
 
     $result=array();
     $filters=array();
 
-    function subProcess(&$filters, $key, &$master, $haszones) {
+    function subProcess(&$filters, $key, &$master, $haszones, $contexts) {
       $filterres=false;
       foreach($filters as $filter) {
         if(isset($master[$key])&&in_array($master[$key]['entry']['app'], $filter['apps'])) {
@@ -46,10 +45,13 @@ class Module {
         }
       }
       if(!$filterres&&$haszones) unset($master[$key]);
+      if(isset($master[$key])&&($master[$key]['entry']['exten']=='s')) {
+        $master[$key]['dst']['name']=$contexts[$master[$key]['entry']['context']];
+      }
       if(!$filterres&&isset($master[$key])&&isset($master[$key]['value'])) {
         $records=&$master[$key]['value'];
         foreach($records as $rkey => $record) {
-          subProcess($filters, $rkey, $records, $haszones);
+          subProcess($filters, $rkey, $records, $haszones, $contexts);
         }
       }
     }
@@ -66,8 +68,8 @@ class Module {
       }
     }
 
-    foreach(getModulesByNameSpace('cdr/filter') as $filter) {
-      if($filter->method_exists('apps')) {
+    foreach(getModulesByClass('core\CdrFilter') as $filter) {
+      if(method_exists($filter, 'apps')) {
         $filters[]=array('apps'=>$filter->apps(), 'module'=>$filter);
       }
     }
@@ -88,7 +90,7 @@ class Module {
       }
     }
     foreach(array_reverse($result) as $uid => $record) {
-      if(isset($record['lid'])) {
+      if(isset($record['lid'])&&($record['lid']!=$uid)) {
         if(isset($result[$record['lid']])) {
           if($result[$record['lid']]['from']>$record['from']) {
             $result[$record['lid']]['from']=clone $record['from'];
@@ -105,13 +107,27 @@ class Module {
       }
     }
     foreach($result as $uid => $record) {
-      subProcess($filters, $uid, $result, $haszones);
+      subProcess($filters, $uid, $result, $haszones, $contexts);
     }
     foreach($result as $uid => $record) {
       postProcessDate($uid, $result);
     }
     return $result;
   }
+
+}
+
+abstract class CdrFilter extends Module {
+
+  abstract public function apps();
+  abstract public function filter($data);
+
+}
+
+abstract class CdrEngine extends Module {
+
+  abstract public function info();
+  abstract public function cdr(\DateTime $from, \DateTime $to);
 
 }
 

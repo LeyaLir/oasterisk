@@ -26,10 +26,25 @@
   *
   */
 
-  if(!class_exists('AGI'))
-  {
-    require_once(dirname(__FILE__) . DIRECTORY_SEPARATOR . 'phpagi.php');
-  }
+define('AST_CONFIG_DIR', '/etc/asterisk/');
+define('AST_SPOOL_DIR', '/var/spool/asterisk/');
+define('AST_TMP_DIR', AST_SPOOL_DIR . '/tmp/');
+define('DEFAULT_PHPAGI_CONFIG', AST_CONFIG_DIR . '/phpagi.conf');
+
+define('AST_DIGIT_ANY', '0123456789#*');
+
+define('AGIRES_OK', 200);
+
+define('AST_STATE_DOWN', 0);
+define('AST_STATE_RESERVED', 1);
+define('AST_STATE_OFFHOOK', 2);
+define('AST_STATE_DIALING', 3);
+define('AST_STATE_RING', 4);
+define('AST_STATE_RINGING', 5);
+define('AST_STATE_UP', 6);
+define('AST_STATE_BUSY', 7);
+define('AST_STATE_DIALING_OFFHOOK', 8);
+define('AST_STATE_PRERING', 9);
 
  /**
   * Asterisk Manager class
@@ -39,7 +54,7 @@
   * @example examples/sip_show_peer.php Get information about a sip peer
   * @package phpAGI
   */
-  class AGI_AsteriskManager
+  class AMI
   {
    /**
     * Config variables
@@ -104,7 +119,7 @@
     * @param string $config is the name of the config file to parse or a parent agi from which to read the config
     * @param array $optconfig is an array of configuration vars and vals, stuffed into $this->config['asmanager']
     */
-    function AGI_AsteriskManager($config=NULL, $optconfig=array())
+    public function __construct($config=NULL, $optconfig=array())
     {
       // load config
       if(!is_null($config) && file_exists($config))

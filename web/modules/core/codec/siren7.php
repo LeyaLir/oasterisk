@@ -1,32 +1,24 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\siren7;
+class siren7Codec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
+  public static function check($write = false) {
     global $modules;
     $result = true;
-    $result &= isset($modules['format']['siren7'])&&$modules['format']['siren7']['loaded'];
+    $result &= self::checkModule('format', 'siren7', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => 'ITU G.722.1', "class" => 'siren7', "codec" => new self());
+    $result = array("title" => 'ITU G.722.1', "name" => 'siren7');
     return $result;
   }
 
   public function getProp() {
     $props = array();
-    $reader = new \Piwik\Ini\IniReader();
+    $reader = new \IniReader();
     $data = $reader->readFile('/etc/asterisk/codecs.conf');
     $propinfo = array();
     if(isset($data['siren7'])) $propinfo = $data['siren7'];
@@ -38,8 +30,8 @@ class Module {
   }
 
   public function setProp($props) {
-    $reader = new \Piwik\Ini\IniReader();
-    $writer = new \Piwik\Ini\IniWriter();
+    $reader = new \IniReader();
+    $writer = new \IniWriter();
     try {
       $data = $reader->readFile('/etc/asterisk/codecs.conf');
     } catch(\Exception $e) {

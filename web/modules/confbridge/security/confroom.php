@@ -1,10 +1,8 @@
 <?php
 
-namespace confbridge\security\confroom;
+namespace confbridge;
 
-require_once 'web/seczone.php';
-
-class Module extends \SecZone {
+class ConfbridgeRoomSecZone extends \core\SecZone {
 
   protected static $zoneclass = 'confbridge_room';
   protected static $zonename = 'Конференц-комнаты';

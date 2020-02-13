@@ -1,19 +1,20 @@
 <?php
 
-namespace core\views\settings\users;
+namespace core;
 
-class Module {
+class PeersSettings extends MenuModule {
 
-  public function register() {
-    $result = array("path" => 'settings/users', "menu" => array("Абоненты", 3, "oi oi-person"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/peers';
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function getMenu() {
+    return array("Абоненты", 3, "oi oi-person");
+  }
+
+  public static function check() {
     $result = true;
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
@@ -21,11 +22,8 @@ class Module {
     $result = array();
     switch($_GET['json']) {
       case "get-contexts": {
-        $dialplan=getModuleByNameSpace('core/dialplan');
-        $result['contexts']=array();
-        foreach($dialplan->getContexts() as $v) {
-          $result['contexts'][] = array('id' => $v['id'], 'text' => $v['title']);
-        }
+        $dialplan=getModuleByClass('core\Dialplan');
+        $result['contexts']=$dialplan->getContexts();
       } break;
     }
     return $result;

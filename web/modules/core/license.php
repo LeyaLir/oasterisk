@@ -1,21 +1,17 @@
 <?php
 
-namespace core\license;
+namespace core;
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'license');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return true;
-  }
+class CoreLicense extends LicenseModule {
 
   public function info() {
     $agreement = file_get_contents(dirname(__FILE__).'/agreement.html');
-    $result = array("name" => 'Базовое программное обеспечение', "codename" => 'oasterisk-core', "valid" => checkLicense('oasterisk-core'), "license" => getLicenseInfo('oasterisk-core'), "agreement" => $agreement);
+    $result = array();
+    $result['name'] = 'Базовое программное обеспечение';
+    $result['codename'] = 'oasterisk-core';
+    $result['valid'] = self::checkLicense('oasterisk-core');
+    $result['license'] = self::getLicenseInfo('oasterisk-core');
+    $result['agreement'] = $agreement;
     return $result;
   }
 

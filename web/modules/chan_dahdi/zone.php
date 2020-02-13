@@ -1,10 +1,8 @@
 <?php
 
-namespace chan_dahdi\zone;
+namespace dahdi;
 
-require_once 'web/seczone.php';
-
-class Module extends \SecZone {
+class DahdiSecZone extends \core\SecZone {
 
   protected static $zoneclass = 'dahdi';
   protected static $zonename = 'Учетные записи E1';

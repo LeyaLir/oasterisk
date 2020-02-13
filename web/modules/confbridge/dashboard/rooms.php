@@ -1,18 +1,16 @@
 <?php
 
-namespace confbridge\dashboard\rooms;
+namespace confbridge;
 
-use Piwik\Ini\IniReader;
+class ConfbridgeDW extends \core\DashboardWidget {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => 'Конференц-комнаты', "namespace" => 'manage/dashboard');
+  public static function info() {
+    $result = array("title" => 'Конференц-комнаты', "name" => 'confbridges');
     return $result;
   }
 
-  public function check($write = false) {
-    return checkLicense('oasterisk-confbridge');
+  public static function check($write = false) {
+    return self::checkLicense('oasterisk-confbridge');
   }
 
   private static function orderroom($a, $b) {
@@ -22,8 +20,7 @@ class Module {
   public function json() {
     $result = array();
     $rooms = array();
-    $confmodule = null;
-    foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+    $confmodule = getModuleByClass('confbridge\ConfbridgeModule');
     if($confmodule) {
       $nums=array();
       $rooms=$confmodule->getRoomList();
@@ -36,13 +33,13 @@ class Module {
           $rooms[$roomid]['avail']=0;
         }
         $rooms[$roomid]['active']=false;
-        if(!checkEffectivePriv('confbridge_room', $room['number'], 'settings_reader')) {
+        if(!self::checkEffectivePriv('confbridge_room', $room['number'], 'settings_reader')) {
           unset($rooms[$roomid]);
         }
       }
-      $prooms=$confmodule->getPersistentRooms();
+      $prooms=$confmodule->getRooms();
       foreach($prooms as $roomid) {
-        if(checkEffectivePriv('confbridge_room', $roomid, 'settings_reader')) {
+        if(self::checkEffectivePriv('confbridge_room', $roomid, 'settings_reader')) {
           $room_info = $confmodule->getPersistentRoom($roomid);
           $room['active']=$room_info['active'];
           if(!in_array($roomid, $nums)) {
@@ -51,7 +48,7 @@ class Module {
             if(!empty($room_info['maxcount'])) {
               $room['avail']=$room_info['maxcount'];
             } elseif(isset($room_info['profile'])) {
-              $reader = new IniReader();
+              $reader = new \IniReader();
               $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
               if(isset($confbridgecfg[$room_info['profile']])) {
                 $res = $confbridgecfg[$room_info['profile']];
@@ -82,7 +79,6 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
     ?>
     if(data.rooms.length) {
       var rooms=$('<div class=\"list-group\"></div>');
@@ -95,7 +91,7 @@ class Module {
         }
         if(data.rooms[i].active) cardclass='list-group-item-success';
         $('<a '+
-<?php if(in_array('system_control', $permissions['privs'])) { ?>
+<?php if(self::checkPriv('system_control')) { ?>
          'href=\"/manage/rooms?id='+data.rooms[i].number+'\" '+
 <?php } ?>
          'class=\"small list-group-item '+cardclass+' list-group-item-action justify-content-between\">'+data.rooms[i].number+'<span class=\"badge badge-'+badgeclass+' badge-pill right\">'+data.rooms[i].count+((data.rooms[i].avail!=0)?('/'+data.rooms[i].avail):'')+'</span></a>').appendTo(rooms);
