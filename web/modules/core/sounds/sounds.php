@@ -1,19 +1,10 @@
 <?php
 
-namespace core\sounds\sounds;
+namespace core;
 
-class Module {
+class Sounds extends \Module {
 
   private static $soundsdir = false;
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/sounds');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return true;
-  }
 
   private static function getsoundsdir() {
     if(is_dir('/usr/share/asterisk/sounds')) return '/usr/share/asterisk/sounds';
@@ -51,14 +42,29 @@ class Module {
     return $list;
   }
 
-  private static function getmaindir() {
-    return self::getsoundsdir();
+  public function getLanguages() {
+    $list = array();
+    if(self::$soundsdir = self::getsoundsdir()) {
+      $list = array();
+      if($dh = opendir(self::$soundsdir)) {
+        while(($file = readdir($dh)) !== false) {
+          if(is_dir(self::$soundsdir . '/' . $file)) {
+            if($file[0]!='.') {
+              $list[] = $file;
+            }
+          }
+        }
+        closedir($dh);
+      }
+    }
+    ksort($list, SORT_STRING);
+    return $list;
   }
 
   public function get() {
     $list = array();
     if(self::$soundsdir = self::getsoundsdir()) {
-      $list = array_merge($list,self::getdir(self::$soundsdir));
+      $list = array_merge($list, self::getdir(self::$soundsdir));
     }
     ksort($list, SORT_STRING);
     return $list;

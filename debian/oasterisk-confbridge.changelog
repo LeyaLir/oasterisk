@@ -1,3 +1,92 @@
+oasterisk (0.9.14-r705) unstable; urgency=medium
+
+  Добавлена подсистема конфигурации настроек конференц комнат в адресной книге
+
+ -- Ivan Batalin <director@oas.su>  Mon, 11 May 2020 12:24:44 +0500
+
+oasterisk (0.9.14) unstable; urgency=medium
+
+  * Завершение рефакторинга ядра на уровне моделей
+
+ -- Ivan Batalin <director@oas.su>  Sun, 10 May 2020 20:44:12 +0500
+
+oasterisk (0.9.13-r517) unstable; urgency=medium
+
+  Исправлено редактирование групп конференц комнат по заявке 2003001, объем 1.5 часа
+  Исправление добавления пользователей и групп по заявке 2003001
+  Закрытие заявки 2003001, суммарный обьем 3 часа.
+
+ -- Ivan Batalin <director@oas.su>  Thu, 26 Mar 2020 10:13:54 +0500
+
+oasterisk (0.9.13-r422) unstable; urgency=medium
+
+  * Confbridge time fix
+
+ -- Ivan Batalin <director@oas.su>  Tue, 31 Dec 2019 07:59:39 +0500
+
+oasterisk (0.9.13-r420) unstable; urgency=medium
+
+  * Confbridge hangup external clients fix
+
+ -- Ivan Batalin <director@oas.su>  Sun, 24 Nov 2019 13:07:43 +0500
+
+oasterisk (0.9.13-r415) unstable; urgency=medium
+
+  * Mysql CDR DateTime Fix
+  * CDR Confbridge consolidation filter fix
+
+ -- Ivan Batalin <director@oas.su>  Sun, 17 Nov 2019 20:40:18 +0500
+
+oasterisk (0.9.13-r413) unstable; urgency=medium
+
+  Moving from flat to tree space development
+  + Confbridge agi caching
+  + Added talking status support for asterisk confbridge>=13.21 module
+
+ -- Ivan Batalin <director@oas.su>  Sun, 17 Nov 2019 09:20:35 +0500
+
+oasterisk (0.9.13-r401) unstable; urgency=medium
+
+  + Finished release schedule
+  + Confbridge stop button
+  + Added time synchronisation for confbridge rooms
+  + Added seczones for dashboard panels
+  + Added schedule view - empty notify hint
+  + Added schedule preview
+  + Added reset/soft reschedule dialog
+  + Added reschedule room button
+  + Added notification when trying to start manual only room
+  + Added min/max limits to datetime picker widget
+  + Added label widget
+  + Added filter to logged in users
+  + Added autoselect active conference room in room monitor
+  * Small hangup fix
+  * Schedule preview
+  * Retest CallerID for incoming calls room filter
+  * NoWait for stop confbridge button patch
+  * List appearence
+  * Improved hangup all/selected users in confbridge when all calls canceled handling
+  * Fix room start when it is planned
+  * Fixed submenu on grouped users in confbridge
+  * Fixed role title naming
+  * Fixed logins list - check all active sessions
+  * Fixed list widget text positioning
+  * Fixed confbridge schedule at midnight
+  * Fix confbridge hangup button
+  * Filter multiline support
+  * Confbridhe kick users rewrite - speedup to 40-60% of early version
+  * Confbridge parallel hangup
+  * Confbridge new hangup CDR approvement
+  * Changed hangup to all participants by two stages - collect info and send hangup event without wait for result
+  * CDR seczones filter fixup
+  * CDR added connected line for confbridge
+  * Added global regex support
+  * Added dynamic hint changes
+  * Added check for empty entity id
+  * Added adaptive columns in list widget
+
+ -- Ivan Batalin <director@oas.su>  Tue, 29 Oct 2019 20:46:33 +0500
+
 oasterisk (0.9.13-r365) unstable; urgency=medium
 
   * Confbridge CDR filter fix

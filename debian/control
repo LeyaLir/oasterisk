@@ -18,7 +18,8 @@ Depends: asterisk,
          php-xml,
          memcached,
          php-memcached | php7.0-memcached | php7.2-memcached,
-         php-mbstring
+         php-mbstring,
+         php-mysql | php7.0-mysql | php7.0-mariadb
 Conflicts: elastics,
            freepbx,
            asterisknow
@@ -70,11 +71,18 @@ Pre-Depends: dpkg (>= 1.15.6~), ${misc:Pre-Depends}
 Depends: oasterisk-core (>= ${oasterisk-core:Version})
 Description: OAS'tersik core package, dialplan settings
 
-Package: oasterisk-core-settings-modules
+Package: oasterisk-core-settings-logs
 Architecture: all
 Section: web
 Pre-Depends: dpkg (>= 1.15.6~), ${misc:Pre-Depends}
 Depends: oasterisk-core (>= ${oasterisk-core:Version})
+Description: OAS'tersik core package, logger settings
+
+Package: oasterisk-core-settings-modules
+Architecture: all
+Section: web
+Pre-Depends: dpkg (>= 1.15.6~), ${misc:Pre-Depends}
+Depends: oasterisk-core-settings-generic (>= ${oasterisk-core-settings-generic:Version})
 Description: OAS'tersik core package, module loading/unloading settings
 
 Package: oasterisk-core-settings-security
@@ -98,7 +106,7 @@ Package: oasterisk-core-settings-seczones
 Architecture: all
 Section: web
 Pre-Depends: dpkg (>= 1.15.6~), ${misc:Pre-Depends}
-Depends: oasterisk-core-settings-security (>= ${oasterisk-core-settings-security:Version}), oasteriks-core-seczones (>= ${oasterisk-core-seczones:Version}),
+Depends: oasterisk-core-settings-security (>= ${oasterisk-core-settings-security:Version}), oasterisk-core-seczones (>= ${oasterisk-core-seczones:Version}),
 Description: OAS'tersik core package, security zones settings in security model full support
 
 Package: oasterisk-core-runtime-dashboard
@@ -159,3 +167,10 @@ Pre-Depends: dpkg (>= 1.15.6~), ${misc:Pre-Depends}
 Depends: oasterisk-core-settings-generic,
          lame
 Description: OAS'tersik PlanFix integration
+
+Package: oasterisk-addressbook
+Architecture: all
+Section: web
+Pre-Depends: dpkg (>= 1.15.6~), ${misc:Pre-Depends}
+Depends: oasterisk-core-settings-generic
+Description: OAS'tersik AddressBook extension

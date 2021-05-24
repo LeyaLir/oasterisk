@@ -1,80 +1,18 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace codec;
 
-namespace core\codec\adpcm;
+class ADPCM extends \module\Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['pcm'])&&$modules['format']['pcm']['loaded'];
+    $result &= self::checkModule('format', 'pcm', true);
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'Dialogic ADPCM', "class" => 'adpcm', "codec" => new self());
+  public static function info() {
+    $result = (object) array("title" => 'Dialogic ADPCM', "name" => 'adpcm');
     return $result;
-  }
-
-  public function getProp() {
-    $props = array();
-    $reader = new \Piwik\Ini\IniReader();
-    $data = $reader->readFile('/etc/asterisk/codecs.conf');
-    $propinfo = array();
-    if(isset($data['adpcm'])) $propinfo = $data['adpcm'];
-    else if(isset($data['plc'])) $propinfo = $data['plc'];
-    foreach($propinfo as $k => $v) {
-      $props[] = array("id" => $k, "value" => $v);
-    }
-    return $props;
-  }
-
-  public function setProp($props) {
-    $reader = new \Piwik\Ini\IniReader();
-    $writer = new \Piwik\Ini\IniWriter();
-    try {
-      $data = $reader->readFile('/etc/asterisk/codecs.conf');
-    } catch(\Exception $e) {
-      $data = array();
-    }
-    try {
-      $writer->comments = $reader->readComments('/etc/asterisk/codecs.conf');
-    } catch(\Exception $e) {
-    }
-    if(isset($data['adpcm'])) $data['adpcm']=array();
-    foreach($props as $prop) {
-      $data['adpcm'][$prop['id']]=$prop['value'];
-    }
-    try {
-      umask(002);
-      $writer->writeToFile('/etc/asterisk/codecs.conf', $data);
-    } catch(\Exception $e) {
-      return false;
-    }
-    return true;
-  }
-
-  public function render() {
-    return sprintf('
-         <div class="form-group row">
-          <div class="col">
-           <label class="custom-control custom-checkbox">
-            <input type="checkbox" class="custom-control-input" id="genericplc" checked>
-            <span class="custom-control-label">Использовать программное кодирование
-             <span class="badge badge-pill badge-info" data-toggle="popover" data-placement="top" title="Программное кодирование" data-content="Включает использование программного кодировния PLC данных аудио-кодека в случае отсутствия аппаратной поддержки, по умолчанию Включено." data-trigger="hover" data-html=true>?</span>
-            </span>
-           </label>
-          </div>
-         </div>
-    ');
   }
 
 }

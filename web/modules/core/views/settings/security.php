@@ -1,43 +1,42 @@
 <?php
 
-namespace core\views\settings\security;
+namespace core;
 
-class Module {
+class SequritySettings extends \view\Menu implements \module\IJSON {
 
-  public function register() {
-    $result = array("path" => 'settings/security', "menu" => array("Безопасность", 11, "oi oi-key"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/security';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return (object) array('name' => 'Безопасность', 'prio' => 11, 'icon' => 'oi oi-shield');
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('security_reader', $permissions['privs']);
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('security_reader');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 
-  public function json() {
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $result = new \stdClass();
+    switch($request) {
       case "profiles": {
-        global $internal_priveleges;
-        $result['profiles']=array_keys($internal_priveleges);
+        self::returnResult(array_keys(self::$internal_priveleges));
       } break;
       case "roles": {
         $roles=array();
-        foreach(getRoles() as $role => $title) {
-          if(checkEffectivePriv('security_role', $role, 'security_reader')) $roles[]=array('id'=>$role, 'title'=>$title);
+        foreach(self::getRoles() as $role => $title) {
+          if(self::checkEffectivePriv('security_role', $role, 'security_reader')) $roles[]=array('id'=>$role, 'title'=>$title);
         }
-        $result['roles']=$roles;
+        $result = self::returnResult($roles);
       } break;
     }
     return $result;
   }
 
-  public function scripts() {
+  public function implementation() {
     ?>
     <script>
         $('[data-toggle="tooltip"]').tooltip();
