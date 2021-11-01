@@ -1,26 +1,17 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace codec;
 
-namespace core\codec\vp8;
+class vp8 extends \module\Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['vp8'])&&$modules['format']['vp8']['loaded'];
+    $result &= self::checkModule('format', 'vp8', true);
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'VP8 video', "class" => 'vp8', "codec" => new self());
+  public static function info() {
+    $result = (object) array("title" => 'VP8 video', "name" => 'vp8');
     return $result;
   }
 

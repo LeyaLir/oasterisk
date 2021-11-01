@@ -1,3 +1,25 @@
+oasterisk (0.9.14-r704) unstable; urgency=medium
+
+  Текущие исправления
+  Исправление пиров и транков
+
+ -- Ivan Batalin <director@oas.su>  Mon, 11 May 2020 12:17:12 +0500
+
+oasterisk (0.9.14) unstable; urgency=medium
+
+  * Завершение рефакторинга ядра на уровне моделей
+
+ -- Ivan Batalin <director@oas.su>  Sun, 10 May 2020 20:44:12 +0500
+
+oasterisk (0.9.13-r405) unstable; urgency=medium
+
+  SIP Trunks regnumber parse fix
+  SIP Trunks register fix
+  + Add SIP TRUNK username field for reinvite
+  * Added check for empty entity id
+
+ -- Ivan Batalin <director@oas.su>  Tue, 29 Oct 2019 20:46:33 +0500
+
 oasterisk (0.9.13-r364) unstable; urgency=medium
 
   * CDR additional filters for confbridge

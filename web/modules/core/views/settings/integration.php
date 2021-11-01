@@ -1,19 +1,20 @@
 <?php
 
-namespace core\views\settings\integration;
+namespace core;
 
-class Module {
+class IntegrationsSettings extends \view\Menu {
 
-  public function register() {
-    $result = array("path" => 'settings/integration', "menu" => array("Интеграция", 9, "oi oi-cloud"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/integration';
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function getMenu() {
+    return (object) array('name' => 'Интеграция', 'prio' => 9, 'icon' => 'CloudCircleSharpIcon');
+  }
+
+  public static function check() {
     $result = true;
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkLicense('oasterisk-core');
     return $result;
   }
 

@@ -1,26 +1,17 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace codec;
 
-namespace core\codec\png;
+class png extends \module\Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['png'])&&$modules['format']['png']['loaded'];
+    $result &= self::checkModule('format', 'png', true);
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'Portable Network Graphics (PNG)', "class" => 'png', "codec" => new self());
+  public static function info() {
+    $result = (object) array("title" => 'Portable Network Graphics (PNG)', "name" => 'png');
     return $result;
   }
 

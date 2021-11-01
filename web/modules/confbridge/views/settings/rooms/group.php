@@ -1,45 +1,21 @@
 <?php
 
-namespace confbridge\views\settings\rooms\group;
+namespace confbridge;
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+class PersistentGroupSettings extends \view\View {
 
-class Module {
-
-  public static function getValue(&$array, $key, $default) {
-    if(isset($array[$key])) return $array[$key];
-    return $default;
+  public static function getLocation() {
+    return 'settings/rooms/group';
   }
 
-  public static function setValue(&$array, $key, $value) {
-    if(isset($array[$key])&&($value==="")) unset($array[$key]);
-    if($value!=='') $array[$key] = $value;
-    if(count($array)==0) return false;
-    return true;
+  public static function getMenu() {
+    return (object) array('name' => 'Группы участников', 'prio' => 2, 'icon' => 'oi oi-people');
   }
 
-  public static function setSectionValue(&$array, $section, $key, $value) {
-    if(isset($array[$section])) {
-      if(!self::setValue($array[$section],$key,$value)&&(count($array[$section])==0)) unset($array[$section]);
-    }
-  }
-
-  public function register() {
-    $result = array("path" => 'settings/rooms/group', "menu" => array('Группы участников', 2, "oi oi-people"), "namespace" => 'confbridge/room');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check() {
     $result = true;
-    $result &= checkLicense('oasterisk-confbridge');
-    $result &= checkPriv('settings_reader');
-    return $result;
-  }
-
-  public function info() {
-    $result = array("name" => 'Группы участников', "class" => 'persistent_group', "room" => new self(), "reload" => "updatePersistentGroup()", "zoneclass" => 'confbridge_group');
+    $result &= self::checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
     return $result;
   }
 
@@ -47,170 +23,156 @@ class Module {
     return strcmp($a,$b);
   }
 
-  public static function &_getObjects() {
+  public static function getObjects() {
     $groups = array();
-    $confmodule = getModuleByNameSpace('confbridge');
+    $confmodule = new \confbridge\ConfbridgeModule();
     if($confmodule) {
-      $groups=$confmodule->getPersistentGroups();
+      $groups=$confmodule->getGroups();
     }
     usort($groups, array(__CLASS__, "ordergroup"));
     foreach($groups as $groupkey => $group) {
-      $groups[$groupkey]=array('id' => $group, 'text' => $group);
+      $groups[$groupkey]=(object) array('id' => $group, 'text' => $group);
     }
     return $groups;
   }
 
-  public function &getObjects() {
-    return self::_getObjects();
-  }
-
-  public function json() {
-    global $permissions;
-    $zonesmodule=getModuleByNameSpace('core/seczones');
-    if($zonesmodule) $zonesmodule->getCurrentSeczones();
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $result = new \stdClass();
+    switch($request) {
       case "persistent-groups": {
-        $groups=self::_getObjects();
+        $return = array();
+        $groups=self::getObjects();
         foreach($groups as $group) {
-          if(checkEffectivePriv('confbridge_group', $group['id'], 'settings_reader')) $result['groups'][]=$group;
+          if(self::checkEffectivePriv('confbridge_group', $group->id, 'settings_reader')) $return[]=(object) array('id' => $group->id, 'title' => $group->text);
         }
+        $result = self::returnResult($return);
       } break;
       case "persistent-group": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_GET['id'])&&checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_reader')) { 
-          $reader = new IniReader();
-          $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
-          $result=$confmodule->getPersistentGroup('',$_GET['id']);
-          foreach($result['users'] as $userkey => $user) {
-            $result['users'][$userkey]['admin'] = false;
-            $result['users'][$userkey]['marked'] = false;
-            $result['users'][$userkey]['waitmarked'] = false;
-            $result['users'][$userkey]['endmarked'] = false;
-            $result['users'][$userkey]['muted'] = false;
-            if(isset($confbridgecfg[$user['profile']])) {
-              $profile = $confbridgecfg[$user['profile']];
-              $result['users'][$userkey]['admin'] = isset($profile['admin'])?($profile['admin']=='yes'):false;
-              $result['users'][$userkey]['marked'] = isset($profile['marked'])?($profile['marked']=='yes'):false;
-              $result['users'][$userkey]['waitmarked'] = isset($profile['wait_marked'])?($profile['wait_marked']=='yes'):false;
-              $result['users'][$userkey]['endmarked'] = isset($profile['end_marked'])?($profile['end_marked']=='yes'):false;
-              $result['users'][$userkey]['muted'] = isset($profile['startmuted'])?($profile['startmuted']=='yes'):false;
+        $confmodule = new \confbridge\ConfbridgeModule();
+        $abmodule = null;
+        if(($confmodule)&&isset($request_data->id)&&self::checkEffectivePriv('confbridge_group', $request_data->id, 'settings_reader')) { 
+          $return = new \stdClass();
+          $ini = self::getINI('/etc/asterisk/confbridge.conf');
+          $return=$confmodule->getPersistentGroup($request_data->id);
+          foreach($return->users as $userkey => $user) {
+            $return->users[$userkey]->admin = false;
+            $return->users[$userkey]->marked = false;
+            $return->users[$userkey]->waitmarked = false;
+            $return->users[$userkey]->endmarked = false;
+            $return->users[$userkey]->muted = false;
+            $userprofile = $user->profile;
+            if(isset($ini->$userprofile)) {
+              $defaultsettings = '{
+                "admin": "!no",
+                "marked": "!no",
+                "wait_marked": "!no",
+                "end_marked": "!no",
+                "startmuted": "!no"
+              }';
+              $profile = $ini->$userprofile->getDefaults($defaultsettings);
+              $return->users[$userkey]->admin = $profile->admin;
+              $return->users[$userkey]->marked = $profile->marked;
+              $return->users[$userkey]->waitmarked = $profile->wait_marked;
+              $return->users[$userkey]->endmarked = $profile->end_marked;
+              $return->users[$userkey]->muted = $profile->startmuted;
+            }
+            if(strpos($return->users[$userkey]->chan,'Local/')===0) {
+              $chaninfo = explode('@', substr($return->users[$userkey]->chan, 6));
+              if(!$abmodule) $abmodule = getModuleByClass('addressbook\AddressBook');
+              if($abmodule) {
+                $contact = $abmodule->getContact(substr($chaninfo[1], 3), $chaninfo[0]);
+                if($contact) $return->users[$userkey]->number = implode(', ', $contact->numbers);
+              }
             }
           }
-          $result['id']=$_GET['id'];
-          if($zonesmodule&&empty($permissions['zones'])) {
-            $result['zones']=$zonesmodule->getObjectSeczones('confbridge_group', $_GET['id']);
-          }
-          $result['readonly']=!checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_writer');
+          $return->id=$request_data->id;
+          $return->readonly=!self::checkEffectivePriv('confbridge_group', $request_data->id, 'settings_writer');
+          $result = self::returnResult($return);
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
       case "remove-persistent-group": {
-        $confmodule=getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_GET['id'])&&checkEffectivePriv('confbridge_group', $_GET['id'], 'settings_writer')) { 
-          if($zonesmodule) {
-            foreach($zonesmodule->getObjectSeczones('confbridge_group', $_GET['id']) as $zone) {
-              $zonesmodule->removeSeczoneObject($zone, 'confbridge_group', $_GET['id']);
-            }
-          }
-          $result['success']=$confmodule->removePersistentGroup($_GET['id'])?1:0;
-          $rooms=$confmodule->getPersistentRooms();
-          global $ami;
-          foreach($rooms as $room) {
-            $group_cnt=$ami->DBget('conf_'.$room, 'groups');
-            $groups = array();
-            for($i=1; $i<=$group_cnt; $i++) {
-              $groups[]=$ami->DBget('conf_'.$room, 'group_'.$i.'/id');
-            }
-            if(in_array($_GET['id'],$groups)) {
-              $confmodule->cancelPersistentRoom($room);
-            }
-          }
-          $confmodule->schedulePersistentRooms();
-        }
-      } break;
-      case "save-persistent-group": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_POST['id'])&&checkEffectivePriv('confbridge_group', $_POST['id'], 'settings_writer')) { 
-          if(isset($_POST['id'])&&($_POST['id']!='')&&($_POST['id']!=$_POST['new_id'])) {
-            if($zonesmodule&&empty($permissions['zones'])) {
-              foreach($zonesmodule->getObjectSeczones('confbridge_group', $_POST['id']) as $zone) {
-                 $zonesmodule->removeSeczoneObject($zone, 'confbridge_group', $_POST['id']);
-              }
-            }
-          }
-          if((!isset($_POST['id']))||$_POST['id']=='') {
-            if($zonesmodule&&!empty($permissions['zones'])) {
-              $eprivs = $zonesmodule->getCurrentPrivs('confbridge_group', $_POST['new_id']);
-              $zone = isset($eprivs['settings_writer'])?$eprivs['settings_writer']:false;
-              if(!$zone) $zone = isset($eprivs['settings_reader'])?$eprivs['settings_reader']:false;
-              if($zone) {
-                $zonesmodule->addSeczoneObject($zone, 'confbridge_group', $_POST['new_id']);
-              } else {
-                $result['success']=';deny';
-                break;
-              }
-            }
-          }
-          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&empty($permissions['zones']))) {
-            $zones = $zonesmodule->getObjectSeczones('confbridge_group', $_POST['new_id']);
-            foreach($zones as $zone) {
-              $zonesmodule->removeSeczoneObject($zone, 'confbridge_group', $_POST['new_id']);
-            }
-            if(isset($_POST['zones'])) foreach($_POST['zones'] as $zone) {
-              $zonesmodule->addSeczoneObject($zone, 'confbridge_group', $_POST['new_id']);
-            }
-          }
-          $result['id']=$_POST['new_id'];
-          $result['success']=$confmodule->savePersistentGroup($_POST['id'], $_POST['new_id'], $_POST['users'])?1:0;
-          if($result['success']) {
-            $rooms=$confmodule->getPersistentRooms();
-            global $ami;
+        $confmodule=new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($request_data->id)&&self::checkPriv('settings_writer')) { 
+          if($confmodule->removePersistentGroup($request_data->id)) {
+            $result = self::returnSuccess('Группа участников конференц комнат успешно удалена');
+            $rooms=$confmodule->getRooms();
             foreach($rooms as $room) {
-              $group_cnt=$ami->DBGet('conf_'.$room, 'groups');
+              $group_cnt=$this->ami->DBget('conf_'.$room, 'groups');
               $groups = array();
               for($i=1; $i<=$group_cnt; $i++) {
-                $groups[]=$ami->DBGet('conf_'.$room, 'group_'.$i.'/id');
+                $groups[]=$this->ami->DBget('conf_'.$room, 'group_'.$i.'/id');
               }
-              if(in_array($_POST['id'],$groups)) {
+              if(in_array($request_data->id, $groups)) {
                 $confmodule->cancelPersistentRoom($room);
               }
             }
+            $confmodule->schedulePersistentRooms();
+          } else {
+            $result = self::returnError('danger', 'Не удалось удалить группу участников конференц-комнат');
+          }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
+        }
+      } break;
+      case "save-persistent-group": {
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($request_data->id)&&self::checkEffectivePriv('confbridge_group', $request_data->id, 'settings_writer')) { 
+          if(!is_array($request_data->users)) $request_data->users = array();
+          if($confmodule->savePersistentGroup($request_data->id, $request_data->new_id, $request_data->users)) {
+            $rooms=$confmodule->getRooms();
+            foreach($rooms as $room) {
+              $group_cnt=$this->ami->DBGet('conf_'.$room, 'groups');
+              $groups = array();
+              for($i=1; $i<=$group_cnt; $i++) {
+                $groups[]=$this->ami->DBGet('conf_'.$room, 'group_'.$i.'/id');
+              }
+              if(in_array($request_data->id, $groups)) {
+                $confmodule->cancelPersistentRoom($room);
+              }
+            }
+            $result = self::returnSuccess();
+          } else {
+            $result = self::returnError('danger', 'Не удалось сохранить группу частников конференц-комнаты');
           }
           $confmodule->schedulePersistentRooms();
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
     }
     return $result;
   }
 
-  public function scripts() {
-    global $location;
-    global $permissions;
+  public function implementation() {
     ?>
       <script>
       var card = null;
+      var add_btn = null;
       var persistent_group_id='';
       function updatePersistentGroups() {
-        $.getJSON('/<?=$location?>',{json: 'persistent-groups'}).done(function(data) {
+        this.sendRequest('persistent-groups').success(function(data) {
           var hasactive=false;
           var items=[];
-          if(data.groups.length) {
-            for(var i = 0; i < data.groups.length; i++) {
-              if(data.groups[i].id==persistent_group_id) hasactive=true;
-              items.push({id: data.groups[i].id, title: data.groups[i].text, active: data.groups[i].id==persistent_group_id});
+          if(data.length) {
+            for(var i = 0; i < data.length; i++) {
+              if(data[i].id==persistent_group_id) hasactive=true;
+              data[i].active = data[i].id==persistent_group_id;
+              items.push(data[i]);
             }
           }
-          rightsidebar_set('#sidebarRightCollapse', items);
+          rightsidebar_set(items);
           if(!hasactive) {
             card.hide();
-            window.history.pushState(persistent_group_id, $('title').html(), '/<?=$location?>');
+            window.history.pushState(persistent_group_id, $('title').html(), '/'+urilocation);
             persistent_group_id='';
             sidebar_apply(null);
-            rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);;
-            if(data.groups.length>0) loadPersistentGroup(data.groups[0].id);
+            rightsidebar_init(null, sbadd, sbselect);;
+            if(data.length>0) loadPersistentGroup(data[0].id);
           } else {
             sidebar_apply(sbapply);
-            rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
+            rightsidebar_init(sbdel, sbadd, sbselect);
           }
         });
       }
@@ -229,13 +191,14 @@ class Module {
       }
 
       function updatePersistentGroup() {
-        if(persistent_group_id!=0) $.getJSON('/<?=$location?>',{json: 'persistent-group', id: persistent_group_id}).done(function(data) {
+        if(persistent_group_id!=0) this.sendRequest('persistent-group', {id: persistent_group_id}).success(function(data) {
           if(data.id !== undefined) {
-            rightsidebar_activate('#sidebarRightCollapse', data.id);
-            rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
+            rightsidebar_activate(data.id);
+            rightsidebar_init(data.readonly?null:sbdel, ((menu_profiles.length == 0)||(user_profiles.length == 0))?null:sbadd, sbselect);
             user=data.users;
             delete data.users;
             card.setValue(data);
+            if((menu_profiles.length == 0)||(user_profiles.length == 0)) add_btn.hide();
             updateUsers();
             card.show();
             if(data.readonly) {
@@ -256,9 +219,9 @@ class Module {
           for(var i = 0; i < user.length; i++) {
             status='';
             if(user[i].marked&&user[i].admin) status='danger';
-            else if(user[i].admin) status='primary';
+            else if(user[i].admin) status='warning';
             else if(user[i].marked) status='success';
-            users.push({id: 'user_'+i, text: user[i].callerid, subtext: user[i].chan, class: status, mode: user[i].auto});
+            users.push({id: 'user_'+i, text: user[i].callerid, subtext: (isSet(user[i].number))?(user[i].chan+' ('+user[i].number+')'):user[i].chan, class: status, mode: user[i].auto});
           }
         }
         card.setValue({users: {value: users, clean: true}});
@@ -271,54 +234,66 @@ class Module {
 
       function newPersistentGroup() {
         persistent_group_id='';
-        rightsidebar_activate('#sidebarRightCollapse', null);
+        rightsidebar_activate(null);
         card.setValue({id: 'Новая группа участников', zones: []});
         user=[];
         updateUsers();
         card.show();
         sidebar_apply(sbapply);
-        rightsidebar_init('#sidebarRightCollapse', null, null, sbselect);
+        rightsidebar_init(null, null, sbselect);
       }
 
       function removePersistentGroup() {
         showdialog('Удаление группы','Вы уверены что действительно хотите удалить постоянную группу участников конференц-комнат?',"error",['Yes','No'],function(e) {
           if(e=='Yes') {
-            $.getJSON('/<?=$location?>',{json: 'remove-persistent-group', id: persistent_group_id}).done(function(data) {
-              if(data.success) {
-                showalert('success','Группа участников успешно удалена');
-                updatePersistentGroups();
-              } else {
-                showalert('warning','Не удалось удалить группу участников');
-              }
+            this.sendRequest('remove-persistent-group', {id: persistent_group_id}).success(function() {
+              updatePersistentGroups();
+              return true;
             });
           }
         });
       }
 
-      function savePersistentGroup() {
-        showdialog('Изменение группы','Вы уверены что действительно хотите сохранить изменения группы участников?',"warning",['Yes','No'],function(e) {
-          if(e=='Yes') {
-            var group=card.getValue();
-            if(group.id=='') {
-                showalert('warning','Не задан идентификатор группы');
-                return false;
-            }
-            var users=[];
-            for(var i=0; i<group.users.length; i++) {
-              users.push(user[group.users[i].substr(5)]);
-            }
-            $.ajax({ type: 'POST', url: '/<?=$location?>?json=save-persistent-group', dataType: 'json', data: {id: persistent_group_id, new_id: group.id, zones: group.zones, users: users}}).done(function(data) {
-              if(data.success) {
-                showalert('success','Группа участников успешно изменена');
-                persistent_group_id = data.id;
-                updatePersistentGroups();
-                updatePersistentGroup();
-              } else {
-                showalert('warning','Не удалось изменить группу участников');
-              }
-            });
-          }
+      function sendPersistentGroup() {
+        var group=card.getValue();
+        var users=[];
+        for(var i=0; i<group.users.length; i++) {
+          users.push(user[group.users[i].substr(5)]);
+        }
+        this.sendRequest('save-persistent-group', {id: persistent_group_id, new_id: group.id, zones: group.zones, users: users}).success(function() {
+          persistent_group_id = group.id;
+          updatePersistentGroups();
+          updatePersistentGroup();
+          return true;
         });
+      }
+
+      function savePersistentGroup() {
+        var group=card.getValue();
+        if(group.id=='') {
+          showalert('warning','Не задано наименование группы');
+          return false;
+        }
+        var proceed = false;
+        if((persistent_group_id!='')&&(group.id!=persistent_group_id)) {
+          showdialog('Наименование группы изменено','Выберите действие с группой:',"warning",['Rename','Copy', 'Cancel'],function(e) {
+            if(e=='Rename') {
+              proceed=true;
+            }
+            if(e=='Copy') {
+              proceed=true;
+              persistent_group_id='';
+            }
+            if(proceed) {
+              sendPersistentGroup();
+            };
+          });
+        } else {
+          proceed=true;
+        }
+        if(proceed) {
+          sendPersistentGroup();
+        };
       }
 
       function removeGroupUser(sender, user) {
@@ -343,7 +318,7 @@ class Module {
       }
 
 <?php
-  if(checkPriv('settings_writer')) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbadd(e) {
@@ -367,28 +342,15 @@ class Module {
 
       $(function () {
         var items=[];
-        rightsidebar_set('#sidebarRightCollapse', items);
-        rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
+        rightsidebar_set(items);
+        rightsidebar_init(null, sbadd, sbselect);
         sidebar_apply(null);
         card = new widgets.section(rootcontent,null);
-        obj = new widgets.input(card, {id: 'id', pattern: '[а-яА-Яa-zA-Z0-9«»_ -]+', placeholder: 'unique_id'}, "Наименование группы", "Наименовение группы участников конференц-комнат");
-<?php
-        if(getModuleByPath('settings/security/seczones')) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
-          if($zonesmodule) $zonesmodule->getCurrentSeczones();
-          if($zonesmodule&&empty($permissions['zones'])) {
-            printf('var values = [];');
-            foreach($zonesmodule->getSeczones() as $zone => $name) {
-              printf('values.push({id: "%s", text: "%s"});', $zone, $name);
-            }
-            printf('obj = new widgets.collection(card, {id: "zones", value: values}, "Зоны безопасности");');
-          }
-        }
-?>
+        obj = new widgets.input(card, {id: 'id', pattern: /[а-яА-Яa-zA-Z0-9«»_ -]+/, placeholder: 'unique_id'}, "Наименование группы", "Наименовение группы участников конференц-комнат");
         obj = new widgets.section(card, null);
         obj.node.classList.add('form-group');
         obj.node.classList.add('text-center');
-        obj = new widgets.button(obj, {onClick: showUserAdd, class: 'success'}, "Добавить участника");
+        add_btn = new widgets.button(obj, {onClick: showUserAdd, class: 'success'}, "Добавить участника");
         obj = new widgets.list(card, {id: 'users', controls: [{id: 'mode', class: 'buttons', initval: {small: true, clean: true, value: [{id: false, text: _('manual',"Ручной"), checked: true},{id: true, text: _('auto',"Авто")}]}}], remove: true, edit: true}, "Список абонентов группы участников конференц комнат", "Позволяет задать постоянный переиспользуемый список участников, который можно указывать в разных конференц-комнатах.<br>Участники могут быть автоматически вызваны при сборе селектора по расписанию переключением режима в \"Автоматический\"");
         obj.onRemove = removeGroupUser;
         obj.onEdit = editGroupUser;
@@ -401,8 +363,6 @@ class Module {
   }
 
   public function render() {
-    $module=getModuleByPath('settings/rooms');
-    if($module&&$module->method_exists('dialog')) $module->dialog();
     ?>
         <input type="password" hidden/>
     <?php

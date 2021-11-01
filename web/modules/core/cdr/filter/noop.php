@@ -1,16 +1,11 @@
 <?php
 
-namespace core\cdr\filter\noop;
+namespace core;
 
-class Module {
+class NoOpCdrFilter extends CdrFilter {
 
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'cdr/filter');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return checkLicense('oasterisk-core');
+  public static function check() {
+    return self::checkLicense('oasterisk-core');
   }
 
   public function apps() {
@@ -18,8 +13,8 @@ class Module {
   }
 
   public function filter($data) {
-    $records=&$data['records'];
-    unset($records[$data['record']]);
+    $records=&$data->records;
+    unset($records[$data->record]);
     return false;
   }
 

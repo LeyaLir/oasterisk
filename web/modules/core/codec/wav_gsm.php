@@ -1,26 +1,17 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace codec;
 
-namespace core\codec\wav_gsm;
+class wavGsm extends \module\Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['wav_gsm'])&&$modules['format']['wav_gsm']['loaded'];
+    $result &= self::checkModule('format', 'wav_gsm', true);
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'Microsoft WAV (GSM)', "class" => 'wav_gsm', "codec" => new self());
+  public static function info() {
+    $result = (object) array("title" => 'Microsoft WAV (GSM)', "name" => 'wav_gsm');
     return $result;
   }
 

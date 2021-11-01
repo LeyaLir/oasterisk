@@ -1,4 +1,11 @@
 /**
+ * Коллекция вьюпортов содержащая наследников класса #viewport
+ * \var views
+ * \type HashTable
+*/
+var views = {};
+
+/**
  * Коллекция виджетов, структура содержащая наследники класса #baseWidget
  * \var widgets
  * \type HashTable
@@ -13,30 +20,825 @@ var widgets = {};
 */
 var l18n_data = {};
 
+var maintheme = createMuiTheme({
+  palette: {
+    primary: {
+      main: '#689f38',
+    },
+    secondary: {
+      main: '#4e342e',
+    },
+  },
+});
+
+var darktheme = createMuiTheme({
+  palette: {
+    primary: {
+      main: '#4e342e',
+    },
+    secondary: {
+      main: '#689f38',
+    },
+  },
+});
+
 /**
  * Функция локализации, аналогичная библиотеке gettext.
  * Ищет уникальный идентификатор в данных локализации, если данные не найдёны, возвращает знаение по умолчанию.
  * \tparam String id Уникальный строковый идентификатор
- * \tparam String defval Значение по умолчанию
- * \return Локализованную строку
+ * \tparam String defval Значение по умолчанию, если не задано возвращает идентификатор
+ * \return Локализованная строка
 */
 function _(id, defval) {
   if((typeof l18n_data != 'undefined')&&(typeof l18n_data[document.querySelector('html').lang] != 'undefined')&&(typeof l18n_data[document.querySelector('html').lang][id] != 'undefined')) {
     defval=l18n_data[document.querySelector('html').lang][id];
   }
+  if(!isSet(defval)) defval = id;
   return defval;
 }
 
-/**
- * Функция поиска элемента массива структур по полю id.
- * Ищет элемент массива по полю id и возвращает индекс элемента. Если элемент не найден, возвращает -1.
- * \tparam Array data Массив структур
- * \tparam Number id Идентификатор записи
- * \return Индекс элемента или -1
-*/
-function findById(data, id) {
-  return data.findIndex(function(item) { return item.id==id });
+function cloneArray(array) {
+  let items = [];
+  for(i in array) {
+    items.push(Object.assign({}, array[i]));
+  }
+  return items;
 }
+
+class Binder {}
+
+Binder.getAllMethods = function(instance, cls) {
+  return Object.getOwnPropertyNames(Object.getPrototypeOf(instance))  
+    .filter(name => {
+      let method = instance[name];
+      return !(!(method instanceof Function) || method instanceof cls);
+    });
+}
+
+Binder.bind = function(instance, cls) {
+  Binder.getAllMethods(instance, cls)
+    .forEach(mtd => {
+      instance[mtd] = instance[mtd].bind(instance);
+    })
+}
+
+const {
+  Drawer,
+  Box,
+  AppBar,
+  Toolbar,
+  List,
+  ListItem,
+  ListItemIcon,
+  ListItemText,
+  ListItemAvatar,
+  ListItemSecondaryAction,
+  ListSubheader,
+  Container,
+  ResponsiveContainer,
+  Paper,
+  Link,
+  Grid,
+  Button,
+  ButtonGroup,
+  IconButton,
+  ToggleButton,
+  ToggleButtonGroup,
+  Badge,
+  Divider,
+  Collapse,
+  Avatar,
+  Table,
+  TableHead,
+  TableRow,
+  TableCell,
+  TableBody,
+  TableContainer,
+  TablePagination,
+  TableSortLabel,
+  Tooltip,
+  Chip,
+  Popover,
+  Skeleton,
+  Zoom,
+  Fade,
+  TransitionRight,
+  TransitionLeft,
+  TransitionUp,
+  TransitionDown,
+  Fab,
+  Card,
+  CardHeader,
+  CardContent,
+  Tab,
+  Tabs,
+  TabPanel,
+  SwipeableViews,
+  Dialog,
+  DialogTitle,
+  DialogActions,
+  DialogContent,
+  TextField,
+  InputLabel,
+  FormControl,
+  FormControlLabel,
+  FormHelperText,
+  MenuItem,
+  ListSubHeader,
+  Select,
+  InputBase,
+  InputAdornment,
+  Input,
+  Checkbox,
+  Switch,
+  Radio,
+  Hidden,
+  Slide,
+  Alert,
+  AlertTitle,
+  Snackbar,
+  Autocomplete,
+} = MaterialUI;
+
+const {
+  MuiPickersUtilsProvider,
+  KeyboardDatePicker,
+  KeyboardDateTimePicker,
+  KeyboardTimePicker,
+  Calendar,
+  ClockView,
+} = MaterialUIPickers;
+
+var viewMode = 'basic';
+
+function setViewMode(mode) {
+  switch(mode) {
+    case 'basic':
+    case 'advanced':
+    case 'expert': break;
+    default: mode = 'basic';
+  }
+  sendRequest('setviewmode', {mode: mode}, 'rest/core').success(function() { return false;});
+  viewMode = mode;
+  appbar.render();
+  appbar.mainmenu.render();
+  let collectViewports = (objects) => {
+    let result = [];
+    for(let i in objects) {
+      if(isSet(objects[i].view)) result.push(objects[i].view);
+      if(isSet(objects[i].children)&&(objects[i].children.length>0)) result = result.concat(collectViewports(objects[i].children));
+    }
+    return result;
+  }
+  let viewports = collectViewports([rootcontent, dialogcontent]);
+  viewports.forEach(view => {
+    if(isSet(view.init)&&(view.init.done)) view.setMode(mode);
+  }); 
+}
+
+class viewport {
+
+  static defaultapi = null;
+
+  constructor(parent, data) {
+    Binder.bind(this, viewport);
+    this.init.done = false;
+    this.onUpdate = null; //Если успешно отправили данные на сервер (добавление, изменение, удаление)
+    this.onRefreshActions = null; //Если нужно обновить состояние кнопок Сохранить/Удалить
+    this.hasSave = false;
+    this.hasAdd = false;
+    this.showSave = true;
+    this.showReset = true;
+    this.showAdd = true;
+    this.data = {};
+    this.currentItems = [];
+    this.parent = parent;
+    this.send = this.send.bind(this);
+    this.reset = this.reset.bind(this);
+    if(parent instanceof baseWidget) {
+      parent.clear();
+      parent.view = this;
+    }
+  }
+
+  static async create(parent, data) {
+    let o = new this(parent, data);
+    parent.renderLock();
+    await o.init(parent, data);
+    o.setValue(data);
+    o.setMode(viewMode);
+    parent.renderUnlock();
+    o.init.done = true;
+    parent.redraw();
+    await o.preload();
+    parent.endload();
+    return o;
+  }
+
+  setValue(data) {
+    this.data = data;
+    if(this.parent instanceof baseWidget) {
+      this.parent.setValue(data);
+    }
+  }
+
+  getValue() {
+    if(this.parent instanceof baseWidget) {
+      return this.parent.getValue();
+    } else {
+      return null;
+    }
+  }
+
+  setMode(mode) {
+  }
+
+  sendRequest(action, data, uri) {
+    if(!isSet(uri)) uri = this.__proto__.constructor.defaultapi;
+    return sendRequest(action, data, uri);
+  }
+
+  asyncRequest(action, data, uri) {
+    if(!isSet(uri)) uri = this.__proto__.constructor.defaultapi;
+    return asyncRequest(action, data, uri);
+  }
+
+  async add() {
+    this.showAdd = false;
+    this.parent.renderLock();
+    this.reset();
+    this.parent.renderUnlock();
+    if(this.onRefreshActions) this.onRefreshActions();
+    if(this.showSave && this.hasSave) {
+      this.parent.setApply(this.send);
+    } else {
+      this.parent.setApply(null);
+    }
+    return false;
+  }
+
+  async reset() {
+    return this.parent.reset();
+  }
+
+  /**
+   * Если передан идентификатор и есть обработчик onDelete - вызываем обработчик. Иначе сразу удаляем субъект
+   */
+  async remove(id, title) {
+    if((isSet(this.data.id))||(isSet(id))) {
+      if(!isSet(id)) {
+        id = this.data.id;
+      }
+      if(id) {
+        let data = await this.asyncRequest('remove', {id: id})
+        this.data.old_id = id;
+        this.data.id = null;
+        if(this.onUpdate != null) return this.onUpdate(this, 'remove', this.data);
+        if(this.onRefreshActions) this.onRefreshActions();
+        return data;
+      }
+    } else {
+      return this.reset();
+    }
+  }
+
+  async clear() {
+
+  }
+
+  async send() {
+    let data = this.getValue();
+    let action = 'set';
+    if(isSet(this.data.id)&&((this.data.id=='')||(this.data.id==0)||(this.data.id==false))) action = 'add';
+    data = await this.asyncRequest(action, data);
+    if((isSet(data)) && data && (isSet(data.id))) this.data.id = data.id;
+    this.showAdd = true;
+    if(this.onRefreshActions) this.onRefreshActions();
+    if(this.onUpdate != null) return this.onUpdate(this, action, data);
+    return data;
+  }
+
+  async load(id) {
+    this.parent.preload();
+    let data = null;
+    if(isSet(id)) data = {id: id};
+    data = await this.asyncRequest('get', data);
+    this.parent.renderLock();
+    if((isSet(data.readonly))&&data.readonly) {
+      this.parent.disable();
+      this.showSave = false;
+      this.showRemove = false;
+      if(this.onRefreshActions) this.onRefreshActions();
+    } else {
+      this.parent.enable();
+      this.showSave = true;
+      this.showRemove = true;
+      if(this.onRefreshActions) this.onRefreshActions();
+    }
+    this.setValue(data);
+    this.parent.show();
+    if(this.showSave && this.hasSave) {
+      this.parent.setApply(this.send);
+    } else {
+      this.parent.setApply(null);
+    }
+    if(this.showReset && this.onReset) {
+      this.parent.setReset(this.reset);
+    } else {
+      this.parent.setReset(null);
+    }
+    if(this.showAdd && this.hasAdd) {
+      this.parent.setAppend(this.add);
+    } else {
+      this.parent.setAppend(null);
+    }
+    this.parent.renderUnlock();
+    this.parent.endload();
+    this.parent.redraw();
+  }
+
+  async preload() {
+    this.parent.preload();
+  }
+
+  async getItems(id) {
+    let data = null;
+    if(isSet(id)) {
+      data = await this.asyncRequest('menuItems', {id: id});
+    } else {
+      data = await this.asyncRequest('menuItems', {});
+    }
+    // let newid = (isSet(this.data.id))?this.data.id:null;
+    // let found = false;
+    // for(let i in data) {
+    //   if(data[i].id ==  newid) {
+    //     data[i].current = true;
+    //     found = true;
+    //     break;
+    //   }
+    // }
+    this.currentItems = data;
+    return data;
+  }
+  
+}
+
+class dummyviewport extends viewport {
+
+  async init(parent) {    
+    console.warn('Dummy viewport loaded!');
+  }
+
+}
+
+function require(path, parent, data) {
+  if(!isSet(data)) data = {};
+  if(!isSet(views[path])) {
+    let s = document.createElement('script');
+    s.src = '/view/'+path.replace('\\','/');
+    return Promise.resolve({then: function(resolve) {
+      s.onload = function() {
+        if(!isSet(views[path])) resolve(dummyviewport.create(parent, data));
+        else if(!views[path] instanceof viewport) resolve(dummyviewport.create(parent, data));
+        else {
+          if((parent instanceof baseWidget) && (path!='collection')) {
+            parent.setLabel(views[path].title);
+          }
+          resolve(views[path].create(parent, data));
+        }
+      }
+      s.onerror = function() {
+        resolve(dummyviewport.create(parent, data));
+      }
+      document.head.append(s);
+    }});
+  } else {
+    if(!views[path] instanceof viewport) return Promise.resolve(dummyviewport.create(parent, data));
+    else {
+      if((parent instanceof baseWidget) && (path!='collection')) {
+        parent.setLabel(views[path].title);
+      }
+      return Promise.resolve(views[path].create(parent, data));
+    }
+  }
+}
+
+class MomentUtils {
+
+  constructor({locale, formats, instance} = option) {
+    this.moment = instance || this.__proto__.defaultMoment;
+    this.locale = locale;
+
+    this.formats = Object.assign({}, this.__proto__.defaultFormats, formats);
+  }
+
+  is12HourCycleInCurrentLocale() {
+    return /A|a/.test(this.moment().localeData().longDateFormat("LT"));
+  };
+
+  getFormatHelperText(format) {
+    // @see https://github.com/moment/moment/blob/develop/src/lib/format/format.js#L6
+    const localFormattingTokens = /(\[[^\[]*\])|(\\)?(LTS|LT|LL?L?L?|l{1,4})|./g;
+    return format
+      .match(localFormattingTokens)
+      .map((token) => {
+        const firstCharacter = token[0];
+        if (firstCharacter === "L" || firstCharacter === ";") {
+          return this.moment.localeData().longDateFormat(token);
+        }
+
+        return token;
+      })
+      .join("")
+      .replace(/a/gi, "(a|p)m")
+      .toLocaleLowerCase();
+  };
+
+  getCurrentLocaleCode() {
+    return this.locale || this.moment.locale();
+  };
+
+  parse(value, format) {
+    if (value === "") {
+      return null;
+    }
+
+    if (this.locale) {
+      return this.moment(value, format, this.locale, true);
+    }
+
+    return this.moment(value, format, true);
+  };
+
+  date(value) {
+    if (value === null) {
+      return null;
+    }
+
+    const moment = this.moment(value);
+    moment.locale(this.locale);
+
+    return moment;
+  };
+
+  toJsDate(value) {
+    return value.toDate();
+  };
+
+  isValid(value) {
+    return this.moment(value).isValid();
+  };
+
+  isNull(date) {
+    return date === null;
+  };
+
+  getDiff(date, comparing, unit) {
+    return date.diff(comparing, unit);
+  };
+
+  isAfter(date, value) {
+    return date.isAfter(value);
+  };
+
+  isBefore(date, value) {
+    return date.isBefore(value);
+  };
+
+  isAfterDay(date, value) {
+    return date.isAfter(value, "day");
+  };
+
+  isBeforeDay(date, value) {
+    return date.isBefore(value, "day");
+  };
+
+  isBeforeYear(date, value) {
+    return date.isBefore(value, "year");
+  };
+
+  isAfterYear(date, value) {
+    return date.isAfter(value, "year");
+  };
+
+  startOfDay(date) {
+    return date.clone().startOf("day");
+  };
+
+  endOfDay(date) {
+    return date.clone().endOf("day");
+  };
+
+  format(date, formatKey) {
+    if(isSet(this.formats[formatKey])) {
+      return this.formatByString(date, this.formats[formatKey]);
+    } else {
+      return date.format(formatKey);
+    }
+  };
+
+  formatByString(date, formatString) {
+    const clonedDate = date.clone();
+    clonedDate.locale(this.locale);
+    return clonedDate.format(formatString);
+  };
+
+  formatNumber(numberToFormat) {
+    return numberToFormat;
+  };
+
+  getHours(date) {
+    return date.get("hours");
+  };
+
+  getHourText(date) {
+    return date.get("hours").zeroPad(10);
+  };
+
+  addSeconds(date, count) {
+    return count < 0
+      ? date.clone().subtract(Math.abs(count), "seconds")
+      : date.clone().add(count, "seconds");
+  };
+
+  addMinutes(date, count) {
+    return count < 0
+      ? date.clone().subtract(Math.abs(count), "minutes")
+      : date.clone().add(count, "minutes");
+  };
+
+  addHours(date, count) {
+    return count < 0
+      ? date.clone().subtract(Math.abs(count), "hours")
+      : date.clone().add(count, "hours");
+  };
+
+  addDays(date, count) {
+    return count < 0
+      ? date.clone().subtract(Math.abs(count), "days")
+      : date.clone().add(count, "days");
+  };
+
+  addWeeks(date, count) {
+    return count < 0
+      ? date.clone().subtract(Math.abs(count), "weeks")
+      : date.clone().add(count, "weeks");
+  };
+
+  addMonths(date, count) {
+    return count < 0
+      ? date.clone().subtract(Math.abs(count), "months")
+      : date.clone().add(count, "months");
+  };
+
+  setHours(date, count) {
+    return date.clone().hours(count);
+  };
+
+  getMinutes(date) {
+    return date.get("minutes");
+  };
+
+  getDayText(date) {
+    return date.get("date").zeroPad(10);
+  };
+
+  getMinuteText(date) {
+    return date.get("minutes").zeroPad(10);
+  };
+
+  setMinutes(date, count) {
+    return date.clone().minutes(count);
+  };
+
+  getSeconds(date) {
+    return date.get("seconds");
+  };
+
+  getSecondText(date) {
+    return date.get("seconds").zeroPad(10);
+  };
+
+  setSeconds(date, count) {
+    return date.clone().seconds(count);
+  };
+
+  getMonth(date) {
+    return date.get("month");
+  };
+
+  getMonthText(date) {
+    return date.get("month").zeroPad(10);
+  };
+
+  getDaysInMonth(date) {
+    return date.daysInMonth();
+  };
+
+  isSameDay(date, comparing) {
+    return date.isSame(comparing, "day");
+  };
+
+  isSameMonth(date, comparing) {
+    return date.isSame(comparing, "month");
+  };
+
+  isSameYear(date, comparing) {
+    return date.isSame(comparing, "year");
+  };
+
+  isSameHour(date, comparing) {
+    return date.isSame(comparing, "hour");
+  };
+
+  setMonth(date, count) {
+    return date.clone().month(count);
+  };
+
+  getMeridiemText(ampm) {
+    if (this.is12HourCycleInCurrentLocale()) {
+      // AM/PM translation only possible in those who have 12 hour cycle in locale.
+      return this.moment.localeData().meridiem(ampm === "am" ? 0 : 13, 0, false);
+    }
+
+    return ampm === "am" ? "AM" : "PM"; // fallback for de, ru, ...etc
+  };
+
+  startOfMonth(date) {
+    return date.clone().startOf("month");
+  };
+
+  endOfMonth(date) {
+    return date.clone().endOf("month");
+  };
+
+  startOfWeek(date) {
+    return date.clone().startOf("week");
+  };
+
+  endOfWeek(date) {
+    return date.clone().endOf("week");
+  };
+
+  getNextMonth(date) {
+    return date.clone().add(1, "month");
+  };
+
+  getPreviousMonth(date) {
+    return date.clone().subtract(1, "month");
+  };
+
+  getMonthArray(date) {
+    const firstMonth = date.clone().startOf("year");
+    const monthArray = [firstMonth];
+
+    while (monthArray.length < 12) {
+      const prevMonth = monthArray[monthArray.length - 1];
+      monthArray.push(this.getNextMonth(prevMonth));
+    }
+
+    return monthArray;
+  };
+
+  getYear(date) {
+    return date.get("year");
+  };
+
+  getYearText(date) {
+    return date.get("year").toString();
+  };
+
+  getDateTimePickerHeaderText(date) {
+    return date.format('MMM DD');
+  };
+
+  getCalendarHeaderText(date) {
+    return date.format('MMMM, YYYY');
+  };
+
+  setYear(date, year) {
+    return date.clone().set("year", year);
+  };
+
+  mergeDateAndTime(date, time) {
+    return date.hour(time.hour()).minute(time.minute()).second(time.second());
+  };
+
+  getWeekdays() {
+    return this.moment.weekdaysShort(true);
+  };
+
+  isEqual(value, comparing) {
+    if (value === null && comparing === null) {
+      return true;
+    }
+
+    return this.moment(value).isSame(comparing);
+  };
+
+  getWeekArray(date) {
+    const start = date.clone().startOf("month").startOf("week");
+    const end = date.clone().endOf("month").endOf("week");
+
+    let count = 0;
+    let current = start;
+    const nestedWeeks = [];
+
+    while (current.isBefore(end)) {
+      const weekNumber = Math.floor(count / 7);
+      nestedWeeks[weekNumber] = nestedWeeks[weekNumber] || [];
+      nestedWeeks[weekNumber].push(current);
+
+      current = current.clone().add(1, "day");
+      count += 1;
+    }
+
+    return nestedWeeks;
+  };
+
+  getYearRange(start, end) {
+    const startDate = this.moment(start).startOf("year");
+    const endDate = this.moment(end).endOf("year");
+    const years = [];
+
+    let current = startDate;
+    while (current.isBefore(endDate)) {
+      years.push(current);
+      current = current.clone().add(1, "year");
+    }
+
+    return years;
+  };
+
+  isWithinRange(date, start, end) {
+    return date.isBetween(start, end, null, "[]");
+  };
+}
+
+MomentUtils.prototype.defaultMoment = moment;
+MomentUtils.prototype.lib = "moment";
+MomentUtils.prototype.locale = '';1
+MomentUtils.prototype.formats = {};;
+
+MomentUtils.prototype.defaultFormats = {
+  normalDateWithWeekday: "ddd, MMM D",
+  normalDate: "D MMMM",
+  shortDate: "MMM D",
+  monthAndDate: "MMMM D",
+  dayOfMonth: "D",
+  year: "YYYY",
+  month: "MMMM",
+  monthShort: "MMM",
+  monthAndYear: "MMMM YYYY",
+  weekday: "dddd",
+  weekdayShort: "ddd",
+  minutes: "mm",
+  hours12h: "hh",
+  hours24h: "HH",
+  seconds: "ss",
+  fullTime: "LT",
+  fullTime12h: "hh:mm A",
+  fullTime24h: "HH:mm",
+  fullDate: "ll",
+  fullDateWithWeekday: "dddd, LL",
+  fullDateTime: "lll",
+  fullDateTime12h: "ll hh:mm A",
+  fullDateTime24h: "ll HH:mm",
+  keyboardDate: "L",
+  keyboardDateTime: "L LT",
+  keyboardDateTime12h: "L hh:mm A",
+  keyboardDateTime24h: "L HH:mm",
+  ISO_8601: "YYYY-MM-DDTHH:mm:ss'",
+  ISO_8601_Full: "YYYY-MM-DDTHH:mm:ss.SSSZ'",
+};
+
+const useMediaQuery = (mediaQuery) => {
+  if(!isSet('matchMedia')) {
+    // eslint-disable-next-line no-console
+    console.warn(errorMessage);
+    return null;
+  }
+  mediaQuery = mediaQuery.replace('@media ', '');
+
+  const [isVerified, setIsVerified] = React.useState(!!window.matchMedia(mediaQuery).matches);
+
+  React.useEffect(() => {
+    const mediaQueryList = window.matchMedia(mediaQuery);
+    const documentChangeHandler = () => {
+      setIsVerified(!!mediaQueryList.matches);
+    }
+
+    mediaQueryList.onchange = documentChangeHandler;
+
+    documentChangeHandler();
+
+    return () => {
+      mediaQueryList.onchange = null;
+    };
+  }, [mediaQuery]);
+
+  return isVerified;
+};
 
 /**
  * \class baseWidget
@@ -52,12 +854,43 @@ class baseWidget {
    * \tparam String hint <i>Опционально:</i> Всплывающая подсказка виджета, создается если задана метка.
   */
   constructor(parent, data, label, hint) {
+    Binder.bind(this, baseWidget);
+    this.parent = parent;    
+    this.createChipHint = this.createChipHint.bind(this);
+    this.createSimpleHint = this.createSimpleHint.bind(this);
+    this.prepare = this.prepare.bind(this);
+
+    this.itemsalign = null;
+    this.selfalign = null;
+    this.hidesteps = null;
+    this.drawingstate = false;
+    this.setdrawingstate = null;
+
+    this.id = null;
+
+    this.locked = 0;
+    this.loading = false;
+
+    this.disabled = false;
+
+    if(isSet(data) && data && isSet(data.id)) {
+      this.id = data.id;
+    } else {
+      this.id=this.__proto__.constructor.name.replace('Widget', '')+'-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    }
+
+    this.hidden = false;
+
     /**
     * \var node
     * Ссылка на основной DOM элемент виджета
     * \type Object
     */
     this.node = null; //widget DOM node
+
+    this.container  = null;
+
+    this.children = [];
     /**
     * \var hint
     * Ссылка на DOM элемент всплывающей подсказки
@@ -75,14 +908,128 @@ class baseWidget {
     * Текущий текст подсказки
     * \type String
     */
-    this.labeltext = null;
-    if((typeof label != 'undefined')&&(label!=null)) {
+     this.labeltext = null;
+     this.hinttext = null;
+
+     if((isSet(label))&&(label!=null)) {
       this.labeltext = label;
-      if(typeof hint != 'undefined' && hint) {
+      if(isSet(hint) && hint) {
         this.setHint(hint);
       }
       this.setLabel(label);
     }
+
+    this.onResize = null;
+    this.onReturn = null;
+  }
+
+  renderLock() {
+    this.locked++;
+  }
+
+  renderUnlock() {
+    if(this.locked) this.locked--;
+  }
+
+  createChipHint(props) {
+    const [hintopen, setOpen] = React.useState(false);
+    const [anchorel, setAnchor] = React.useState(null);
+    const useStyles = makeStyles((theme) => ({
+      hint: {
+        pointerEvents: 'none',
+        maxWidth: '70vw'
+      },
+      paper: {
+        padding: theme.spacing(2),
+        textAlign: 'justify'
+      },
+      chip: {
+        width: '1.4em !important',
+        height: '1.4em !important'
+      },
+      icon: {
+        marginLeft: '8px !important',
+        marginRight: '-8px !important'
+      }
+    }));
+    const classes = useStyles();
+    if(typeof props.children != 'string') {
+      return React.createElement(React.Fragment, {key: this.getKey('chiproot')}, [' ',
+        React.createElement(Chip, {
+          key: this.getKey('chip'),
+          theme: props.theme,
+          className: classes.chip,
+          color: 'secondary',
+          size: 'small',
+          onMouseEnter: (e) => { 
+            setAnchor(e.currentTarget);
+            setOpen(true);
+          },
+          onMouseLeave: (e) => { 
+            setOpen(false);
+          },
+          icon: React.createElement(HelpIcon, {className: classes.icon}),
+        }),
+        React.createElement(Popover, {
+          key: this.getKey('popover'),
+          theme: props.theme,
+          className: classes.hint,
+          classes: {paper: classes.paper},
+          open: hintopen,
+          anchorEl: anchorel,
+          anchorOrigin: {
+            vertical: 'bottom',
+            horizontal: 'center',
+          },
+          transformOrigin: {
+            vertical: 'top',
+            horizontal: 'center',
+          }
+        }, React.createElement(Typography, {theme: props.theme}, props.children))
+      ]);
+    } else {
+      return React.createElement(React.Fragment, {key: this.getKey('chiproot')}, [' ',
+        React.createElement(Chip, {
+          key: this.getKey('chip'),
+          theme: props.theme,
+          className: classes.chip,
+          color: 'secondary',
+          size: 'small',
+          onMouseEnter: (e) => { 
+            setAnchor(e.currentTarget);
+            setOpen(true);
+          },
+          onMouseLeave: (e) => { 
+            setOpen(false);
+          },
+          icon: React.createElement(HelpIcon, {className: classes.icon}),
+        }),
+        React.createElement(Popover, {
+          key: this.getKey('popover'),
+          theme: props.theme,
+          className: classes.hint,
+          classes: {paper: classes.paper},
+          open: hintopen,
+          anchorEl: anchorel,
+          anchorOrigin: {
+            vertical: 'bottom',
+            horizontal: 'center',
+          },
+          transformOrigin: {
+            vertical: 'top',
+            horizontal: 'center',
+          }
+        }, React.createElement(Typography, {theme: props.theme, dangerouslySetInnerHTML: {__html: props.children}}))
+      ]);
+    }
+  }
+
+  createSimpleHint(props) {
+    return React.createElement(Tooltip, {
+      key: this.getKey('tooltip'), 
+      theme: props.theme,
+      title: props.hint,
+    }, props.children);
   }
 
   /**
@@ -92,26 +1039,10 @@ class baseWidget {
   * \return Истину при успешной смене текста подсказки
   */
   setHint(ahint) {
-    if(!this.hint) {
-      this.hint=document.createElement('span');
-      this.hint.className='badge badge-pill badge-info badge-help';
-      this.hint.setAttribute('data-toggle','popover');
-      this.hint.setAttribute('data-placement','top');
-      this.hint.setAttribute('data-trigger','hover');
-      this.hint.setAttribute('data-html',true);
-      $(this.hint).popover();
-      if(this.label) {
-        this.label.appendChild(this.hint);
-        this.label.textContent = this.labeltext+' ';
-      }
+    this.hinttext = ahint;
+    if(this.hint) {
+      this.redraw();
     }
-    if(typeof ahint == 'string') {
-      ahint = {text: ahint};
-    }
-    if(typeof ahint.caption == 'undefined') ahint.caption=this.labeltext;
-    this.hint.title=ahint.caption;
-    this.hint.setAttribute('data-original-title',ahint.caption);
-    this.hint.setAttribute('data-content',ahint.text);
     return true;
   }
 
@@ -123,20 +1054,28 @@ class baseWidget {
   */
   setLabel(avalue) {
     this.labeltext = avalue;
-    if(!this.label) {
-      this.label = document.createElement('label');
-      this.label.className = 'col form-label mb-md-0';
-      this.label.style['align-self']='center';
-    }
-    if(this.hint) {
-      this.label.innerHTML = this.labeltext+'&nbsp;';
-      this.label.appendChild(this.hint);
-    } else {
-      this.label.innerHTML = this.labeltext;
+    if(this.label) {
+      this.redraw();
     }
     return true;
   }
 
+  setReset(resetfunc) {
+    return false;
+  }
+  
+  setApply(applyfunc) {
+    return false;
+  }
+
+  setAppend(appendfunc) {
+    return false;
+  }
+  
+  setElement(elementlabel) {
+    return false;
+  }
+  
   /**
   * \fn bool setValue(String avalue)
   * Абстрактный метод для установки нового значения виджета.
@@ -144,7 +1083,48 @@ class baseWidget {
   * \return Истину при успешной установке значения
   */
   setValue(avalue) {
-    return false;
+    if(!isSet(avalue) || !avalue) return false;
+    this.renderLock();
+    for(let i in this.children) {
+      let id = this.children[i].getID();
+      this.children[i].renderLock();
+      if(id=='' || (id.indexOf(this.children[i].__proto__.constructor.name.replace('Widget', '')+'-')==0)) {
+        this.children[i].setValue(avalue);
+      } else {
+        if(isSet(avalue[id])) {
+          if((this.children[i] instanceof widgets.section) || (this.children[i] instanceof widgets.dialog) || isSet(avalue[id].value)) {
+            this.children[i].setValue(avalue[id]);
+          } else {
+            this.children[i].setValue({value: avalue[id]});
+          }
+        }
+      }
+      this.children[i].renderUnlock();
+    }
+    this.renderUnlock();
+    this.loading = false;
+    this.redraw();
+    return true;
+  }
+
+  preload() {
+    this.loading = true;
+    this.renderLock();
+    for(let i in this.children) {
+      this.children[i].preload();
+    }
+    this.renderUnlock();
+    this.redraw();
+  }
+
+  endload() {
+    this.loading = false;
+    this.renderLock();
+    for(let i in this.children) {
+      this.children[i].endload();
+    }
+    this.renderUnlock();
+    this.redraw();
   }
 
   /**
@@ -153,7 +1133,15 @@ class baseWidget {
   * \return Текущее значение элемента управления
   */
   getValue() {
-    return false;
+    let result = {};
+    for(let i in this.children) {
+      if(this.children[i].id.indexOf(this.children[i].__proto__.constructor.name.replace('Widget', '')+'-')==0) {
+        result = _extends(result, this.children[i].getValue());
+      } else {
+        result[this.children[i].getID()] = this.children[i].getValue();
+      }
+    }
+    return result;
   }
 
   /**
@@ -162,16 +1150,14 @@ class baseWidget {
   * \return Истину при успешном отключении элемента управления
   */
   disable() {
-    return false;
-  }
-
-  /**
-  * \fn bool disabled()
-  * Абстрактный метод для получения состояния - отключен ли виджет.
-  * \return Истину если элемент управления отключен
-  */
-  disabled() {
-    return false;
+    this.disabled = true;
+    this.renderLock();
+    for(let i in this.children) {
+      this.children[i].disable();
+    }
+    this.renderUnlock();
+    this.redraw();
+    return true;
   }
 
   /**
@@ -180,7 +1166,14 @@ class baseWidget {
   * \return Истину при успешном включении элемента управления
   */
   enable() {
-    return false;
+    this.disabled = false;
+    this.renderLock();
+    for(let i in this.children) {
+      this.children[i].enable();
+    }
+    this.renderUnlock()
+    this.redraw();
+    return true;
   }
 
   /**
@@ -189,11 +1182,8 @@ class baseWidget {
   * \return Истину при успешном скрытии элемента
   */
   hide() {
-    if(typeof this.node != 'undefined') {
-      this.node.classList.add('d-none');
-      return true;
-    }
-    return false;
+    this.hidden = true;
+    this.render();
   }
 
   /**
@@ -202,12 +1192,8 @@ class baseWidget {
   * \return Истину при успешном показе элемента
   */
   show() {
-    if(typeof this.node != 'undefined') {
-      this.node.classList.remove('d-none');
-      this.resize();
-      return true;
-    }
-    return false;
+    this.hidden = false;
+    this.render();
   }
 
   /**
@@ -216,6 +1202,7 @@ class baseWidget {
   * \return Истину при успешном масштабировании элемента
   */
   resize() {
+    if(this.onResize) this.onResize(this);
     return true;
   }
 
@@ -225,18 +1212,82 @@ class baseWidget {
   * \return Текущее значение элемента управления
   */
   getID() {
-    return null;
+    return this.id;
   }
 
-  /**
-  * \fn bool getContent()
-  * Возвращает ссылку на элемент контейнера, в который добавляются дочерние элементы.
-  * \return Ссылку на DOM Element
-  */
-  getContent() {
-    if(typeof this.content != 'undefined') return this.content;
-    if(typeof this.node != 'undefined') return this.node;
-    return null;
+  getKey(item, id) {
+    if((isSet(id))&&id) {
+      return this.id+'_'+item+'_'+id;
+    } else {
+      return this.id+'_'+item;
+    }
+  }
+
+  redraw() {
+    if(this.locked>0) return;
+    if((this.parent instanceof baseWidget) && (this.parent.locked>0)) return;
+    if(this.setdrawingstate) this.setdrawingstate(!this.drawingstate); else this.render();
+  }
+
+  render() {
+    if(this.parent == null) return;
+    if(!((this.node instanceof Node)||(this.locked>0))) {
+      if(this.parent instanceof baseWidget) {
+        // if(this.parent.container && this.parent.container.current) {
+        //   let childNodes = [];
+        //   for(let i in this.parent.children) {
+        //     if((isSet(this.parent.children[i].node))&&this.parent.children[i].node) childNodes.push(this.parent.children[i].node);
+        //   }
+        //   ReactDOM.render(React.createElement(React.Fragment, {key: this.parent.getKey('container')}, childNodes), this.parent.container.current);
+        // } else {
+        //   this.parent.render();
+        // }
+        let locked = false;
+        let parent = this;
+        while(parent.parent instanceof baseWidget) {
+          if(parent.parent.locked>0) {
+            locked = true;
+            break;
+          }
+          parent = parent.parent;
+        }
+        if(!locked) {
+          parent.redraw();
+        }
+      } else {
+        if(this.hidden) return;
+        if(isSet(this.timeout)) {
+          clearTimeout(this.timeout);
+        }
+        this.timeout = setTimeout(() => {
+          if((this.parent instanceof baseWidget)&&(this.parent.itemsalign!==null)) {
+            if(this.selfalign !== null) {
+              this.node = React.createElement(Grid, _extends({key: this.getID(), item: true}, this.selfalign), React.createElement(this.prepare, {theme: colorscheme}));
+            } else {
+              this.node = React.createElement(Grid, _extends({key: this.getID(), item: true}, this.parent.itemsalign), React.createElement(this.prepare, {theme: colorscheme}));
+            }
+          } else {
+            this.node = React.createElement(this.prepare, {key: this.getID(), flexGrow: 1, theme: colorscheme});
+          }
+          if(this.hidesteps) this.node = React.createElement(Hidden, _extends({key: this.getKey('hidden'), theme: props.theme}, this.hidesteps), this.node);
+          ReactDOM.render(this.node, this.parent);
+          this.timeout = null;
+        }, 100);
+      }
+    }
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    let childNodes = [];
+    for(let i in this.children) {
+      if(!this.children[i].hidden) {
+        childNodes.push(React.createElement(this.children[i].prepare, {theme: props.theme, key: this.children.getID()}));
+      }
+    }
+    return React.createElement(React.Fragment, {key: this.getKey('container')}, childNodes);
   }
 
   /**
@@ -245,2617 +1296,2913 @@ class baseWidget {
   * Допустимые значения: <i>CSS селектор</i>, <i>Элемент DOM</i>, <i>экземпляр класса #baseWidget</i>
   */
   setParent(aobject) {
+    if(aobject == null) return;
     if(typeof aobject == 'string') {
       aobject = document.querySelector(aobject);
     }
-    if(this.node) {
-      if(aobject instanceof baseWidget) {
-        if(aobject.getContent()) {
-          aobject.getContent().appendChild(this.node);
-        }
-      } else {
-        aobject.appendChild(this.node);
-      }
+    this.parent = aobject;
+    if(this.parent instanceof baseWidget) {
+      this.parent.children.push(this);
+      this.parent.redraw();
+    } else {
+      this.render();
     }
-    this.resize();
+  }
+
+  clear() {
+    this.renderLock();
+    for(let i in this.children) {
+      this.children[i].clear();
+    }
+    this.renderUnlock();
+    this.children = [];
+    this.redraw();
+  }
+
+  reset() {
+    this.renderLock();
+    if(isSet(this.defaultvalue)) {
+      this.setValue({value: false});
+    }
+    for(let i in this.children) {
+      this.children[i].reset();
+    }
+    this.renderUnlock();
+    this.redraw();
+    return true;
   }
 }
 
-/**
-* \class columnsWidget
-* Определение класса виджетва столбцов. Позволяет задать 1/2/3/4 столбца на странице
-*/
-widgets.columns=class columnsWidget extends baseWidget {
-  /**
-  * \ctor baseWidget
-  * Конструктор виджета столбцов.
-  * \tparam Object parent Родительский элемент для виджета. Допустимые значения: <i>CSS селектор</i>, <i>Элемент DOM</i>, <i>экземпляр класса #baseWidget</i>
-  * \tparam Mixed data Значение элемента, в виде структуры, допустимые поля перечислены в описании \ref setValue.
-  * \tparam String label Не используется.
-  * \tparam String hint Не используется.
-  */
+widgets.appbar = class appbarWidget extends baseWidget {
   constructor(parent, data, label, hint) {
-    super(parent,data,null,null);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='card-deck';
-    if((typeof data != 'undefined') && data ) this.setValue(data);
+    super(parent, data, label, hint);
+    this.basestyle = {
+      grow: {
+        flexGrow: 1,
+      },
+      appBar: {
+        zIndex: maintheme.zIndex.drawer + 1 + ' !important',
+        transition: maintheme.transitions.create('all', {
+          easing: maintheme.transitions.easing.sharp,
+          duration: maintheme.transitions.duration.leavingScreen,
+        })+' !important',
+      },
+      menuButton: {
+        marginRight: maintheme.spacing(2),
+      },
+      menurow: {
+        display: 'flex',
+        flexDirection: 'row',
+      },
+      largeonly: {
+        [maintheme.breakpoints.down('md')]: {
+          display: 'none',
+        },
+      },
+      smallonly: {
+        [maintheme.breakpoints.up('md')]: {
+          display: 'none',
+        },
+      }
+    };
+    this.selected = [];
+    this.onReturn = null;
+    this.elementlabel = null;
+    this.appendfunc = null;
+    this.applyfunc = null;
+    this.resetfunc = null;
+    this.mainmenu = null;
     this.setParent(parent);
   }
 
-  /**
-  * \fn bool setLabel(String avalue)
-  * Данный виджет контейнера не содрежит метки, по этому данный вызов является заглушкой и всегда возвращает ложь.
-  * \tparam String avalue Не используется.
-  * \return Ложь.
-  */
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    if(this.hinttext) {
+      this.hint = React.createElement(this.createChipHint, {theme: props.theme, key: this.getKey('hint')}, this.hinttext);
+      this.label = React.createElement(Typography, {key: this.getKey('label'), className: classes.largeonly, variant: 'h6', noWrap: true}, [(this.elementlabel?(this.labeltext+': '+this.elementlabel):this.labeltext), this.hint]);
+    } else {
+      this.label = React.createElement(Typography, {key: this.getKey('label'), className: classes.largeonly, variant: 'h6', noWrap: true}, [(this.elementlabel?(this.labeltext+': '+this.elementlabel):this.labeltext)]);
+    }
+    this.mlabel = React.createElement(Typography, {key: this.getKey('mlabel'), className: classes.smallonly, variant: 'h6', noWrap: true}, [(this.elementlabel?this.elementlabel:this.labeltext)]);
+    this.growbox = React.createElement(Box, {key: this.getKey('growbox'), className: classes.grow})
+    if(this.elementlabel) {
+      this.menubutton = React.createElement(IconButton, {key: this.getKey('menubtn'), className: classes.menuButton, edge: 'start', color: 'inherit', 'aria-label': 'return', onClick: this.returnClick}, React.createElement(ArrowBackIcon));  
+    } else {
+      this.menubutton = React.createElement(IconButton, {key: this.getKey('menubtn'), className: classes.menuButton, edge: 'start', color: 'inherit', 'aria-label': 'menu', onClick: this.menuClick}, React.createElement(MenuIcon));  
+    }
+    this.fullscreen = React.createElement(Tooltip, {key: this.getKey('fullscreen'), theme: props.theme, arrow: true, title: (document.fullscreenElement?_('Свернуть в оконный режим'):_('Развернуть на весь экран')), 'aria-label': 'fullscreen'}, React.createElement(IconButton, {color: 'inherit', 'aria-label': 'fullscreen', onClick: this.fullscreenClick}, (document.fullscreenElement?React.createElement(FullscreenExitIcon):React.createElement(FullscreenIcon))));
+    this.viewmode = React.createElement(Tooltip, {key: this.getKey('viewmode'), theme: props.theme, arrow: true, title: (viewMode=='advanced'?_('Базовое представление'):_('Расширенное представление')), 'aria-label': 'viewmode'}, React.createElement(IconButton, {color: 'inherit', 'aria-label': 'viewmode', onClick: this.viewmodeClick}, (viewMode=='advanced'?React.createElement(VisibilityOffIcon):React.createElement(VisibilityIcon))));
+    this.settings = React.createElement(Tooltip, {key: this.getKey('settings'), theme: props.theme, arrow: true, title: ((urilocation.split('/')[0]=='settings')?_('Управление'):_('Настройки')), 'aria-label': 'settings'}, React.createElement(IconButton, {color: 'inherit', 'aria-label': 'settings', onClick: this.settingsClick}, ((urilocation.split('/')[0]=='settings')?React.createElement(WebIcon):React.createElement(SettingsIcon))));
+    this.container = React.createRef();
+    if(viewMode != 'expert') {
+      if(document.fullscreenEnabled) {
+        this.menubox = React.createElement(Box, {key: this.getKey('box'), ref: this.container, className: classes.menurow}, React.createElement(React.Fragment, {key: this.getKey('container')}, [this.fullscreen, this.viewmode, this.settings]));
+      } else {
+        this.menubox = React.createElement(Box, {key: this.getKey('box'), ref: this.container, className: classes.menurow}, React.createElement(React.Fragment, {key: this.getKey('container')}, [this.viewmode, this.settings]));
+      }
+    } else {
+      if(document.fullscreenEnabled) {
+        this.menubox = React.createElement(Box, {key: this.getKey('box'), ref: this.container, className: classes.menurow}, React.createElement(React.Fragment, {key: this.getKey('container')}, [this.fullscreen, this.settings]));
+      } else {
+        this.menubox = React.createElement(Box, {key: this.getKey('box'), ref: this.container, className: classes.menurow}, React.createElement(React.Fragment, {key: this.getKey('container')}, [this.settings]));
+      }
+    }
+    this.addfab = React.createElement(Tooltip, {key: this.getKey('addfab'), theme: props.theme, arrow: true, title: _('Добавить'), 'aria-label': 'add'}, React.createElement(Zoom, {in: ((this.appendfunc!==null)&&(this.applyfunc===null))}, React.createElement(Fab, {theme: props.theme, color: 'secondary', style: {
+      position: 'fixed',
+      zIndex: 100,
+      bottom: maintheme.spacing(2),
+      right: maintheme.spacing(2),
+    }, onClick: this.appendfunc}, React.createElement(AddIcon))));
+    this.applyfab = React.createElement(Tooltip, {key: this.getKey('applyfab'), theme: props.theme, arrow: true, title: _('Применить'), 'aria-label': 'apply'}, React.createElement(Zoom, {in: (this.applyfunc!==null)}, React.createElement(Fab, {theme: props.theme, color: 'secondary', style: {
+      position: 'fixed',
+      zIndex: 100,
+      bottom: maintheme.spacing(2),
+      right: maintheme.spacing(2),
+    }, onClick: this.applyfunc}, React.createElement(DoneIcon))));
+    this.resetfab = React.createElement(Tooltip, {key: this.getKey('resetfab'), theme: props.theme, arrow: true, title: _('Сбросить'), 'aria-label': 'reset'}, React.createElement(Zoom, {in: (((this.applyfunc!==null)||(this.appendfunc!==null))&&(this.resetfunc!==null))}, React.createElement(Fab, {theme: props.theme, color: 'secondary', style: {
+      position: 'fixed',
+      zIndex: 100,
+      bottom: maintheme.spacing(2),
+      right: maintheme.spacing(10),
+      'backgroundColor': maintheme.palette.error.dark,
+    }, onClick: this.resetfunc}, React.createElement(RotateLeftIcon))));
+    this.toolbar = React.createElement(Toolbar, {}, [this.menubutton, this.label, this.mlabel, this.growbox, this.menubox]);
+    return React.createElement(React.Fragment, {key: this.getKey('root')}, [React.createElement(AppBar, {key: this.getKey('appbar'), className: classes.appBar, theme: props.theme, position: 'fixed'}, this.toolbar), this.addfab, this.applyfab, this.resetfab]);
+  }
+
+  menuClick(event) {
+    this.mainmenu.setValue({minimized: !this.mainmenu.minimized, closed: !this.mainmenu.closed});
+  }
+
+  returnClick(event) {
+    if(this.onReturn) this.onReturn(this);
+  }
+
+  async fullscreenClick(event) {
+    if(document.fullscreenElement) {
+      await document.exitFullscreen();  
+    } else {
+      await document.body.requestFullscreen();
+    }
+    this.render();
+  }
+
+  viewmodeClick(event) {
+    if(viewMode=='advanced') {
+      setViewMode('basic');
+    } else {
+      setViewMode('advanced');
+    }
+  }
+
+  settingsClick(event) {
+    if((urilocation.split('/')[0]=='settings')) {
+      setLocation('');
+    } else {
+      setLocation('settings');
+    }
+  }
+
   setLabel(avalue) {
+    document.querySelector('title').innerText = avalue;
+    this.elementlabel = null;
+    return super.setLabel(avalue);
+  }
+
+  setReset(resetfunc) {
+    this.resetfunc = resetfunc;
+    this.redraw();
+    return true;
+  }
+  
+  setApply(applyfunc) {
+    this.applyfunc = applyfunc;
+    this.redraw();
+    return true;
+  }
+
+  setAppend(appendfunc) {
+    this.appendfunc = appendfunc;
+    this.redraw();
+    return true;
+  }
+  
+  setElement(elementlabel) {
+    this.elementlabel = elementlabel;
+    this.redraw();
+    return true;
+  }
+
+}
+
+widgets.mainmenu = class mainmenuWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent, data, label, hint);
+    let drawerWidth = 300;
+    this.basestyle = {
+      icontext: {
+        fontFamily: 'monospace',
+        fontSize: '0.85rem'
+      },
+      drawer: {
+        width: drawerWidth,
+        flexShrink: 0,
+        whiteSpace: 'nowrap',
+      },
+      drawerMinimizedOpen: {
+        transition: maintheme.transitions.create('width', {
+          easing: maintheme.transitions.easing.sharp,
+          duration: maintheme.transitions.duration.leavingScreen,
+        })+' !important',
+        overflowX: 'hidden',
+        width: maintheme.spacing(9),
+        [maintheme.breakpoints.down('md')]: {
+          width: drawerWidth,
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          height: '100%',
+          overflowX: 'hidden',
+        },
+        [maintheme.breakpoints.down('sm')]: {
+          width: '100%',
+        },
+      },
+      drawerMinimizedClose: {
+        transition: maintheme.transitions.create('width', {
+          easing: maintheme.transitions.easing.sharp,
+          duration: maintheme.transitions.duration.leavingScreen,
+        })+' !important',
+        overflowX: 'hidden',
+        width: maintheme.spacing(9),
+        [maintheme.breakpoints.down('md')]: {
+          width: drawerWidth,
+          display: 'none',
+        },
+      },      
+      drawerOpen: {
+        width: drawerWidth,
+        transition: maintheme.transitions.create('width', {
+          easing: maintheme.transitions.easing.sharp,
+          duration: maintheme.transitions.duration.enteringScreen,
+        })+' !important',
+        [maintheme.breakpoints.down('md')]: {
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          height: '100%',
+          overflowX: 'hidden',
+        },
+        [maintheme.breakpoints.down('sm')]: {
+          width: '100%',
+        },
+      },
+      drawerClose: {
+        width: drawerWidth,
+        transition: maintheme.transitions.create('width', {
+          easing: maintheme.transitions.easing.sharp,
+          duration: maintheme.transitions.duration.enteringScreen,
+        })+' !important',
+        [maintheme.breakpoints.down('md')]: {
+          display: 'none',
+        },
+      },      
+      nested: {
+        paddingLeft: maintheme.spacing(4) + ' !important',
+      },
+      arrow: {
+        position: 'absolute',
+        right: 0,
+      },
+      largeonly: {
+        [maintheme.breakpoints.down('md')]: {
+          display: 'none !important',
+        },
+      }
+    };
+    this.minimized = localStorage.getItem('menu_minimized')=='true';
+    this.closed = true;
+    this.items = [];
+    this.setParent(parent);
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    if(this.hint) {
+      this.label = React.createElement(Typography, {key: this.getKey('label'), variant: 'h6', noWrap: true}, [`${this.labeltext}`, this.hint]);
+    } else {
+      this.label = React.createElement(Typography, {key: this.getKey('label'), variant: 'h6', noWrap: true}, [`${this.labeltext}`]);
+    }
+    this.header = React.createElement(Box, {key: this.getKey('header')}, this.label);
+    let currentscope = urilocation.split('/');
+
+    let processitems = (items) => {
+      let listitems = [];
+      let hasActive = false;
+      for(let i in items) {
+        if((items[i].mode=='advanced') && (viewMode == 'basic')) continue;
+        if((items[i].mode=='expert') && (viewMode != 'expert')) continue;
+        let canShow = false;
+        let subitems = [];
+        let isActive = false;
+        if(!items[i].link) {
+          if(!isSet(items[i].open)) items[i].open = false;
+          if(!isSet(items[i].id)) items[i].id = Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+          [subitems, isActive] = processitems(items[i].value, true);
+          if(subitems.length) canShow = true;
+        } else {
+          if(items[i].link.substr(0,1) == '/') items[i].link = items[i].link.substr(1);
+          if(!isSet(items[i].id)) items[i].id = items[i].link;
+          isActive = items[i].link == urilocation;
+          canShow = items[i].link.indexOf(currentscope[0])===0;
+        }
+        if(canShow) {
+          if(isActive) hasActive = true;
+          let icon = null;
+          if((!isSet(items[i].icon)) || (!isSet(window[items[i].icon]))) {
+            icon = React.createElement(createSvgIcon(
+              React.createElement("text", {x: 0, y: 18, className: classes.icontext}, [items[i].title.substr(0,3).toUpperCase()])
+            , ('MainMenuItem'+items[i].title.substr(0,3).toUpperCase()) ));
+          } else {
+            icon = React.createElement(window[items[i].icon]);
+          }
+          let itemicon = React.createElement(ListItemIcon, {key: this.getKey('itemicon', items[i].id), theme: props.theme}, icon);
+          let itemtext = React.createElement(ListItemText, {key: this.getKey('itemtext', items[i].id), theme: props.theme, primary: items[i].title});
+          if(subitems.length) {
+            let expand = null;
+            if(isActive) items[i].open = true;
+            if(items[i].open) {
+              expand = React.createElement(ExpandLessIcon, {key: this.getKey('itemexpand', items[i].id), className: classes.arrow});
+            } else {
+              expand = React.createElement(ExpandMoreIcon, {key: this.getKey('itemexpand', items[i].id), className: classes.arrow});
+            }
+            listitems.push(React.createElement(ListItem, {key: this.getKey('item', items[i].id), theme: props.theme, button: true, selected: isActive, key: items[i].id, onClick: (e) => {this.itemClick(e, items[i])}}, [itemicon, itemtext, expand]));
+          } else {
+            listitems.push(React.createElement(ListItem, {key: this.getKey('item', items[i].id), theme: props.theme, button: true, selected: isActive, key: items[i].id, onClick: (e) => {this.itemClick(e, items[i])}}, [itemicon, itemtext]));
+          }
+        }
+        if(subitems.length>0) {
+          let list = React.createElement(List, {theme: props.theme, component: "div", className: classes.nested, disabledPadding: true}, [subitems]);
+          listitems.push(React.createElement(Collapse, {key: this.getKey('subitems', items[i].id), in: items[i].open, timeout: 'auto', unmountOnExit: true}, list));
+        }
+
+      }
+      return [listitems, hasActive];
+    }
+    let [listitems, hasActive] = processitems(this.items);
+    if(this.items.length == 0) {
+      for(let i=0; i<10; i++) {
+        listitems.push(React.createElement(ListItem, {key: this.getKey('item', i), theme: props.theme, button: true}, [React.createElement(ListItemIcon, {key: this.getKey('itemicon', i)}, React.createElement(Skeleton, {variant: 'circle', width: 24, height: 24})), React.createElement(ListItemText, {key: this.getKey('itemtext', i)}, React.createElement(Skeleton, {variant: 'text'})) ]));
+      }
+    }
+
+    if(this.minimized) {
+      listitems.push(React.createElement(Divider, {key: this.getKey('divider')}));
+      listitems.push(React.createElement(ListItem, {key: this.getKey('exit'), theme: props.theme, className: classes.largeonly, button: true, onClick: this.logoutClick}, [
+        React.createElement(Tooltip, {key: this.getKey('exithint'), theme: props.theme, arrow: true, title: _('Выход'), 'aria-label': 'Logout'}, 
+          React.createElement(ListItemIcon, {theme: props.theme}, [React.createElement(MeetingRoomIcon)]),
+        ),
+        React.createElement(ListItemText, {key: this.getKey('exittext'), theme: props.theme}, [''])
+      ]));
+    }
+    this.list = React.createElement(List, {key: this.getKey('menulist'), theme: props.theme}, listitems);
+    this.toolbar = React.createElement(Toolbar, {key: this.getKey('toolbar'), theme: props.theme});
+    this.useravatar = React.createElement(ListItemAvatar, {key: this.getKey('avatar'), theme: props.theme}, 
+      React.createElement(Tooltip, {theme: props.theme, arrow: true, title: _('Изменить профиль пользователя'), 'aria-label': 'Edit profile'}, 
+        React.createElement(Avatar, {theme: props.theme, onClick: this.avatarClick}, 
+          React.createElement(Button, {color: 'inherit', theme: props.theme}, 
+            React.createElement(PersonIcon)
+          )
+        )
+      )
+    );
+    this.userlabel = React.createElement(ListItemText, {key: this.getKey('userlabel'), theme: props.theme, primary: (((isSet(userdata)) && userdata && (isSet(userdata.group)))?userdata.name:(React.createElement(Skeleton, {variant: 'text'}))), secondary: (((isSet(userdata)) && userdata && (isSet(userdata.group)))?userdata.group.name:(React.createElement(Skeleton, {variant: 'text'})))});
+    this.useraction = React.createElement(Tooltip, {key: this.getKey('useraction'), theme: props.theme, arrow: true, title: _('Выход'), 'aria-label': 'Logout'}, 
+      React.createElement(IconButton, {theme: props.theme, edge: 'end', onClick: this.logoutClick, 'aria-label': 'logout'}, React.createElement(MeetingRoomIcon))
+    );
+    this.userinfo = React.createElement(ListItem, {key: this.getKey('userinfo'), theme: props.theme}, [this.useravatar, this.userlabel, this.useraction]);
+    
+    this.divider = React.createElement(Divider, {key: this.getKey('menudivider')});
+    if(this.closed) {
+      if(!this.minimized) {
+        return React.createElement(Drawer, {key: this.getKey('root'), theme: props.theme, classes: {paper: classes.drawerClose}, className: clsx(classes.drawer, classes.drawerClose), variant: 'permanent'}, [this.toolbar, this.userinfo, this.divider, this.list]);
+      } else {
+        return React.createElement(Drawer, {key: this.getKey('root'), theme: props.theme, classes: {paper: classes.drawerMinimizedClose}, className: clsx(classes.drawer, classes.drawerMinimizedClose), variant: 'permanent'}, [this.toolbar, this.userinfo, this.divider, this.list]);
+      }
+    } else {
+      if(!this.minimized) {
+        return React.createElement(Drawer, {key: this.getKey('root'), theme: props.theme, classes: {paper: classes.drawerOpen}, className: clsx(classes.drawer, classes.drawerOpen), variant: 'permanent'}, [this.toolbar, this.userinfo, this.divider, this.list]);
+      } else {
+        return React.createElement(Drawer, {key: this.getKey('root'), theme: props.theme, classes: {paper: classes.drawerMinimizedOpen}, className: clsx(classes.drawer, classes.drawerMinimizedOpen), variant: 'permanent'}, [this.toolbar, this.userinfo, this.divider, this.list]);
+      }
+    }
+  }
+
+  avatarClick(event) {
+    if(userdata) {
+      setLocation('settings/security/user', {id: userdata.id});
+    }
+  }
+
+  itemClick(event, item) {
+    if(!item.link) {
+      item.open = !item.open;
+      this.redraw();
+    } else {
+      setLocation(item.link);
+    }
+  }
+
+  logoutClick(event) {
+    postRPCJson('/?json=logout', {}).done(function(data) {
+      location.reload();
+    });
     return false;
   }
 
-  /**
-  * \fn bool setValue(String avalue)
-  * Устанавливает новое значение контейнера и всех дочерних виджетов.
-  * \return Истину при успешной установке значения
-  * \tparam String avalue Принимает текстовое значение, число, структуру или массив. При передаче скалярного типа данных, они принимаются как соответствующее поле структуры.<br>
-  * Передача <em>строки</em> устанавливает поле <strong>id</strong>.<br>
-  * Передача <em>числа</em> устанавливает поле <strong>num</strong>.<br>
-  * Передача <em>массива</em> устанавливает поле <strong>value</strong>.<br>
-  * При передаче массива, массив воспронимается как набор значений вложенных виджетов.<br>
-  * При передаче структуры используются следующие поля:<br>
-  * <strong>id</strong> - Идентификатор объекта.<br>
-  * <strong>num</strong> - Количество столбцов 1, 2, 3 или 4.<br>
-  * <strong>value</strong> - Хэш таблица со значениями дочерних виджетов в виде набора <strong>ID элемента</strong>: <strong>значение элемента</strong>
-  */
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {id: avalue};
-    } else if(typeof avalue == 'number') {
-      avalue = {num: avalue};
-    } else if((typeof avalue == 'object') && (typeof avalue.value == 'undefined')) {
-      avalue = {value: avalue};
+  setValue(data) {
+    if(!data) return;
+    if(isSet(data.items)) {
+      this.items = data.items;
     }
-    if(typeof avalue.value != 'undefined') {
-      for(var property in avalue.value) {
-        if(typeof avalue.value[property] != 'undefined') {
-          for(var i=0; i<this.node.childElementCount; i++) {
-            if(typeof this.node.childNodes[i].widget != 'undefined') {
-              if(this.node.childNodes[i].widget.getID()=='') {
-                this.node.childNodes[i].widget.setValue({[property]: avalue.value[property]});
-              } else if(this.node.childNodes[i].widget.getID()==property) {
-                this.node.childNodes[i].widget.setValue(avalue.value[property]);
-              }
-            }
-          }
-        }
-      }
+    if(isSet(data.minimized)) {
+      this.minimized = data.minimized;
+      localStorage.setItem('menu_minimized', this.minimized);
     }
-//    if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='columns-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') this.node.id=avalue.id;
-    if(typeof avalue.num != 'undefined') {
-      if(avalue.num==1) {
-        this.node.className='col-12';
-      } else if(avalue.num==2) {
-        this.node.className='col-12 col-lg-6';
-      } else if(avalue.num==3) {
-        this.node.className='col-12 col-lg-6 col-xl-4';
-      } else if(avalue.num==4) {
-        this.node.className='col-12 col-md-6 col-lg-4 col-xl-3';
-      } else {
-        this.node.className='card-deck';
-      }
+    if(isSet(data.closed)) {
+      this.closed = data.closed;
     }
-    return true;
-  }
-
-  /**
-  * \fn bool disable()
-  * Отключает все дочерние элементы управления
-  * \return Истину при успешном отключении всех дочерних элементов управления
-  */
-  disable() {
-    var result = true;
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        result = result && this.node.childNodes[i].widget.disable();
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn bool disabled()
-  * Проверяет наличие отключенных дочерних элементов управления
-  * \return Истину если существует хотя бы один отключенный элемент управления
-  */
-  disabled() {
-    var result = true;
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        result = result && this.node.childNodes[i].widget.disabled();
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn bool enable()
-  * Включает все дочерние элементы управления
-  * \return Истину при успешном включении всех дочерних элементов управления
-  */
-  enable() {
-    var result = true;
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        result = result && this.node.childNodes[i].widget.enable();
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn bool resize()
-  * Масштабирует дочерние элементы командой resize
-  * \return Истину при успешном масштабировании дочерних элементов управления
-  */
-  resize() {
-    var result = true;
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        result = result && this.node.childNodes[i].widget.resize();
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn String getID()
-  * Получает текущий идентификатор элемента управления
-  * \return Идентификатор элемента управления
-  */
-  getID() {
-    return this.node.id;
-  }
-
-  /**
-  * \fn Array getValue()
-  * Получает значения всех дочерних элементов контейнера в виде хэш таблицы вида <strong>ID элемента</strong>: <strong>значение элемента</strong>.
-  * \return Хэш таблицу значений дочерних элементов
-  */
-  getValue() {
-    var result = {};
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        var value = this.node.childNodes[i].widget.getValue();
-        var id = this.node.childNodes[i].widget.getID();
-        if(value!=null) {
-          if(id=='') {
-            result=Object.assign(result,value);
-          } else {
-            result[id]=value;
-          }
-        }
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    var result = {};
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        if(this.node.childNodes[i].widget.label) {
-          this.node.childNodes[i].widget.label.classList.remove('col');
-          this.node.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.node.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.node.childNodes[i].widget.inputdiv != 'undefined') {
-          this.node.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.node.childNodes[i].widget.simplify != 'undefined') {
-          this.node.childNodes[i].widget.simplify();
-        }
-      }
-    }
-    return result;
+    this.redraw();
   }
 }
 
-widgets.section=class sectionWidget extends baseWidget {
+widgets.section = class sectionWidget extends baseWidget {
   constructor(parent, data, label, hint) {
+    if(typeof data == 'string') data = {id: data};
     super(parent,data,label,hint);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    if(this.label) {
-      this.node.className='card';
-      if(this.label) this.node.appendChild(this.label);
-      this.content = document.createElement('div');
-      this.content.className='card-body';
-      this.content.widget=this;
-    } else {
-      this.content = this.node;
+    this.nogap = false;
+    this.height = null;
+    this.paper = false;
+    this.greyscaled = false;
+    this.inlined = false;
+    this.small = false;
+    if(parent) {
+      if((parent instanceof baseWidget)&&(parent.itemsalign!==null)) {
+        this.itemsalign = {
+          xs: 12,
+        }; 
+      } else {
+        this.itemsalign = {
+          xs: 12,
+          lg: 6,
+        };
+      }
     }
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    if(this.label) {
-      this.node.appendChild(this.content);
-    }
+    this.basestyle = {
+      offset: maintheme.mixins.toolbar,
+      container: {
+        padding: maintheme.spacing(2),
+        paddingTop: maintheme.spacing(3),
+        paddingBottom: maintheme.spacing(8),
+        overflowY: 'auto',
+        height: 'calc( 100vh - 24px - '+maintheme.mixins.toolbar.minHeight+'px - '+maintheme.spacing(10)+')',
+        '@media (min-width:0px) and (orientation: landscape)': {
+          height: 'calc( 100vh - 24px - '+maintheme.mixins.toolbar['@media (min-width:0px) and (orientation: landscape)'].minHeight+'px - '+maintheme.spacing(10)+')',
+        },
+        '@media (min-width:600px)': {
+          height: 'calc( 100vh - 24px - '+maintheme.mixins.toolbar['@media (min-width:600px)'].minHeight+'px - '+maintheme.spacing(10)+')',
+        }
+      },
+      greyscaled: {
+        padding: maintheme.spacing(2),
+        paddingTop: maintheme.spacing(3),
+        paddingBottom: maintheme.spacing(8),
+        overflowY: 'auto',
+        backgroundColor: '#f5f5f5',
+        height: 'calc( 100vh - 24px - '+maintheme.mixins.toolbar.minHeight+'px - '+maintheme.spacing(10)+')',
+        '@media (min-width:0px) and (orientation: landscape)': {
+          height: 'calc( 100vh - 24px - '+maintheme.mixins.toolbar['@media (min-width:0px) and (orientation: landscape)'].minHeight+'px - '+maintheme.spacing(10)+')',
+        },
+        '@media (min-width:600px)': {
+          height: 'calc( 100vh - 24px - '+maintheme.mixins.toolbar['@media (min-width:600px)'].minHeight+'px - '+maintheme.spacing(10)+')',
+        },
+      },
+      paper: {
+        padding: maintheme.spacing(2),
+      }
+    };
     this.setParent(parent);
   }
-  setLabel(avalue) {
-    this.labeltext = avalue;
-    if(!this.label) {
-      this.label = document.createElement('div');
-      this.label.className = 'card-header';
-      if(this.hint) {
-        this.label.textContent = this.labeltext+' ';
-        this.label.appendChild(this.hint);
-      }
-    }
-    if(!this.hint) {
-      this.label.textContent = this.labeltext;
-    }
-    return true;
-  }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {id: avalue};
-    } else if((typeof avalue == 'object') && (typeof avalue.value == 'undefined')) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value != 'undefined') {
-      for(var property in avalue.value) {
-        if(typeof avalue.value[property] != 'undefined') {
-          for(var i=0; i<this.content.childElementCount; i++) {
-            if(typeof this.content.childNodes[i].widget != 'undefined') {
-              if(this.content.childNodes[i].widget.getID()=='') {
-                this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
-              } else if(this.content.childNodes[i].widget.getID()==property) {
-                this.content.childNodes[i].widget.setValue(avalue.value[property]);
-              }
+
+  prepareChildren(props, object, childNodes) {
+    for(let i in object.children) {
+      if(!object.children[i].hidden) {
+        let node = null;
+        if(this.itemsalign!==null) {
+          if((object.children[i] instanceof widgets.section) && (object.children[i].inlined)) {
+            this.prepareChildren(props, object.children[i], childNodes);
+          } else {
+            if(object.children[i].selfalign!==null) {
+              node = React.createElement(Grid, _extends({key: object.children[i].getID(), item: true}, object.children[i].selfalign), React.createElement(object.children[i].prepare, {theme: props.theme}));
+            } else {
+              node = React.createElement(Grid, _extends({key: object.children[i].getID(), item: true}, this.itemsalign), React.createElement(object.children[i].prepare, {theme: props.theme}));
             }
           }
+        } else {
+          if((object.children[i] instanceof widgets.section) && (object.children[i].inlined)) {
+            this.prepareChildren(props, object.children[i], childNodes);
+          } else {
+            node = React.createElement(object.children[i].prepare, {theme: props.theme, flexGrow: 1, key: object.children[i].getID()});
+          }
+        }
+        if(node) {
+          if(object.children[i].hidesteps!==null) node = React.createElement(Hidden, _extends({key: object.children[i].getKey('hidden'), theme: props.theme}, object.children[i].hidesteps), node);
+          childNodes.push(node);
         }
       }
     }
-//    if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='section-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') this.node.id=avalue.id;
-    return true;
   }
 
-  /**
-  * \fn bool resize()
-  * Масштабирует дочерние элементы командой resize
-  * \return Истину при успешном масштабировании дочерних элементов управления
-  */
-  resize() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.resize();
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    let childNodes = [];
+    this.prepareChildren(props, this, childNodes);
+    if(this.labeltext && !(this.parent instanceof widgets.tabs)) { //If not Tab and has label text - draw a card header
+      if(this.hinttext) {
+        this.hint = React.createElement(this.createChipHint, {theme: props.theme, key: this.getKey('hint')}, this.hinttext);
+      } else {
+        this.hint = null;
       }
-    }
-    return result;
-  }
-
-  disable() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.disable();
+      if(this.hint) {
+        this.label = React.createElement(Typography, {key: this.getKey('label'), theme: props.theme, variant: this.small?'subtitle1':'h6', component: 'h6', gutterBottom: true}, [this.labeltext, this.hint]);
+      } else {
+        this.label = React.createElement(Typography, {key: this.getKey('label'), theme: props.theme, variant: this.small?'subtitle1':'h6', component: 'h6', gutterBottom: true}, [this.labeltext]);
       }
-    }
-    return result;
-  }
-  disabled() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.disabled();
+      this.container = React.createRef();
+      let node = null;
+      if(this.itemsalign!==null) {
+        node = React.createElement(Card, {key: this.getKey('card'), theme: props.theme, elevation: 1}, [
+          React.createElement(CardHeader, {key: this.getKey('header'), theme: props.theme, subheader: this.label}),
+          React.createElement(CardContent, {key: this.getKey('content'), theme: props.theme, ref: this.container}, React.createElement(React.Fragment, {key: this.getKey('container')}, React.createElement(Grid, {container: true, justifyContent: 'center', alignContent: 'center', spacing: 3}, childNodes)))
+        ]);
+      } else {
+        node = React.createElement(Card, {key: this.getKey('card'), theme: props.theme, elevation: 1}, [
+          React.createElement(CardHeader, {key: this.getKey('header'), theme: props.theme, subheader: this.label}),
+          React.createElement(CardContent, {key: this.getKey('content'), theme: props.theme, ref: this.container}, React.createElement(React.Fragment, {key: this.getKey('container')}, childNodes))
+        ]);
       }
-    }
-    return result;
-  }
-  enable() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.enable();
+      if(this==rootcontent) {
+        if(this.nogap) {
+          return React.createElement(React.Fragment, {key: this.getKey('root')}, node);
+        } else {
+          return React.createElement(React.Fragment, {key: this.getKey('root')}, [React.createElement(Box, {key: this.getKey('pad'), className: classes.offset}), React.createElement(Box, {key: this.getKey('main'), className: this.greyscaled?classes.greyscaled:classes.container}, node)]);
+        }
+      } else {
+        return node;
       }
-    }
-    return result;
-  }
-  getID() {
-    return this.node.id;
-  }
-  getValue() {
-    var result = {};
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        var value = this.content.childNodes[i].widget.getValue();
-        var id = this.content.childNodes[i].widget.getID();
-        if(value!=null) {
-          if(id=='') {
-            result=Object.assign(result,value);
+    } else {
+      if((this==rootcontent)&&!this.nogap) {
+        this.container = React.createRef();
+        if(this.itemsalign!==null) {
+          return React.createElement(React.Fragment, {key: this.getKey('root')}, [React.createElement(Box, {key: this.getKey('pad'), className: classes.offset}), React.createElement(Box, {key: this.getKey('main'), className: this.greyscaled?classes.greyscaled:classes.container, ref: this.container}, React.createElement(Grid, {container: true, justifyContent: 'center', alignContent: 'center', spacing: 3}, React.createElement(React.Fragment, {key: this.getKey('container')}, childNodes)))]);
+        } else {
+          return React.createElement(React.Fragment, {key: this.getKey('root')}, [React.createElement(Box, {key: this.getKey('pad'), className: classes.offset}), React.createElement(Box, {key: this.getKey('main'), className: this.greyscaled?classes.greyscaled:classes.container, ref: this.container}, React.createElement(React.Fragment, {key: this.getKey('container')}, childNodes))]);
+        }
+      } else {
+        if(this.paper) {
+          if(this.itemsalign!==null) {
+            return React.createElement(Paper, {key: this.getKey('container'), className: classes.paper}, React.createElement(Grid, {container: true, height: this.height, justifyContent: 'center', alignContent: 'center', spacing: 3}, childNodes));
           } else {
-            result[id]=value;
+            return React.createElement(Paper, {key: this.getKey('container'), className: classes.paper}, childNodes);
+          }
+        } else {
+          if(this.itemsalign!==null) {
+            return React.createElement(React.Fragment, {key: this.getKey('container')}, React.createElement(Grid, {container: true, height: this.height, justifyContent: 'center', alignContent: 'center', spacing: 3}, childNodes));
+          } else {
+            return React.createElement(React.Fragment, {key: this.getKey('container')}, childNodes);
           }
         }
       }
     }
-    return result;
   }
 
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        if(this.content.childNodes[i].widget.label) {
-          this.content.childNodes[i].widget.label.classList.remove('col');
-          this.content.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.content.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.content.childNodes[i].widget.inputdiv != 'undefined') {
-          this.content.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.content.childNodes[i].widget.simplify != 'undefined') {
-          this.content.childNodes[i].widget.simplify();
-        }
+  setValue(data) {
+    if(!isSet(data)) data = {};
+    if(isSet(data.greyscaled)) {
+      if(data.greyscaled) {
+        this.greyscaled = true;
+      } else {
+        this.greyscaled = false;
       }
     }
-    return true;
+    if(isSet(data.paper)) {
+      if(data.paper) {
+        this.paper = true;
+      } else {
+        this.paper = false;
+      }
+    }
+    if(isSet(data.small)) {
+      if(data.small) {
+        this.small = true;
+      } else {
+        this.small = false;
+      }
+    }
+    super.setValue(data);
   }
 }
 
 widgets.tabs=class tabsWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,null,null);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.header = document.createElement('ul');
-    this.header.className='nav nav-tabs';
-    this.header.setAttribute('role','tablist');
-    this.header.widget = this;
-    this.content = document.createElement('div');
-    this.content.className='tab-content';
-    this.content.widget = this;
-    this.node.appendChild(this.header);
-    this.node.appendChild(this.content);
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.setParent(parent);
-  }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {id: avalue};
-    } else if((typeof avalue == 'object') && (typeof avalue.value == 'undefined')) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value != 'undefined') {
-      for(var property in avalue.value) {
-        if(typeof avalue.value[property] != 'undefined') {
-          for(var i=0; i<this.content.childElementCount; i++) {
-            if(typeof this.content.childNodes[i].widget != 'undefined') {
-              if(this.content.childNodes[i].widget.getID()=='') {
-                this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
-              } else if(this.content.childNodes[i].widget.getID()==property) {
-                this.content.childNodes[i].widget.setValue(avalue.value[property]);
-              }
-            }
-          }
-        }
-      }
-    }
-    if(typeof avalue.id != 'undefined') this.node.id=avalue.id;
-    return true;
-  }
-
-  /**
-  * \fn bool resize()
-  * Масштабирует дочерние элементы командой resize
-  * \return Истину при успешном масштабировании дочерних элементов управления
-  */
-  resize() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.resize();
-      }
-    }
-    return result;
-  }
-
-  disable() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.disable();
-      }
-    }
-    return result;
-  }
-  disabled() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.disabled();
-      }
-    }
-    return result;
-  }
-  enable() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.enable();
-      }
-    }
-    return result;
-  }
-  getID() {
-    return this.node.id;
-  }
-  getValue() {
-    var result = {};
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        var value = this.content.childNodes[i].widget.getValue();
-        var id = this.content.childNodes[i].widget.getID();
-        if(value!=null) {
-          if(id=='') {
-            result=Object.assign(result,value);
-          } else {
-            result[id]=value;
-          }
-        }
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        if(this.content.childNodes[i].widget.label) {
-          this.content.childNodes[i].widget.label.classList.remove('col');
-          this.content.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.content.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.content.childNodes[i].widget.inputdiv != 'undefined') {
-          this.content.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.content.childNodes[i].widget.simplify != 'undefined') {
-          this.content.childNodes[i].widget.simplify();
-        }
-      }
-    }
-    return true;
-  }
-}
-
-widgets.tab=class tabsWidget extends baseWidget {
-  constructor(parent, data, label, hint) {
-    super(parent,data,label,hint);
-    this.node = document.createElement('div');
-    this.node.className='tab-pane fade pr-0';
-    this.node.setAttribute('role','tabpanel')
-    this.node.widget = this;
-    this.header = document.createElement('li');
-    this.header.className='nav-item';
-    this.header.widget = this;
-    if(label) {
-      this.header.appendChild(this.label);
-    }
-    this.content = this.node;
-    if((typeof data != 'undefined') && data ) this.setValue(data); else this.setValue({});
     this.setParent(parent);
   }
 
-  /**
-  * \fn void setParent(Object aobject)
-  * Определяет родительский элемент управления. Вызывается конструктором в неявном режиме, вызывать явно требуется только для переопределения родителя.<br>
-  * Допустимые значения: <i>CSS селектор</i>, <i>Элемент DOM</i>, <i>экземпляр класса #baseWidget</i>
-  */
-  setParent(aobject) {
-    if(aobject instanceof widgets.tabs) {
-      aobject.content.appendChild(this.node);
-      aobject.header.appendChild(this.header);
-      if(aobject.content.childNodes.length==1) {
-        this.node.classList.add('active');
-        this.node.classList.add('show');
-        this.label.classList.add('active');
-        this.label.setAttribute('aria-selected','true');
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const [tab, setTab] = React.useState(0);
+    let tabs = [];
+    for(let i in this.children) {
+      if(!this.children[i].hidden) {
+        if(this.children[i].hinttext) {
+          this.children[i].hint = this.children[i].createChipHint(props);
+        } else {
+          this.children[i].hint = null;
+        }
+        if(this.children[i].hint) {
+          this.children[i].label = React.createElement(React.Fragment, {key: this.getKey('label')}, [this.children[i].labeltext, this.children[i].hint]);
+        } else {
+          this.children[i].label = React.createElement(React.Fragment, {key: this.getKey('label')}, [this.children[i].labeltext]);
+        }
+        tabs.push(React.createElement(Tab, {key: this.getKey('tab', i), label: this.children[i].label, id: (this.getID()+'-'+i), 'aria-controls': (this.getID()+'-'+i)}));
       }
     }
+    this.tabs = React.createElement(Tabs, {theme: props.theme, value: tab, onChange: (e, index) => {setTab(index);}, indicatorColor: 'primary', textColor: 'primary', variant: 'fullwidth', 'aria-label': this.getID()}, tabs);
+    this.appbar = React.createElement(AppBar, {key: this.getKey('appbar'), theme: props.theme, position: 'static', color: 'default'}, this.tabs);
+    tabs = [];
+    for(let i in this.children) {
+      if(!this.children[i].hidden) {
+        tabs.push(React.createElement(TabPanel, {key: this.getKey('panel', this.children[i].getID()), value: tab, index: i}, React.createElement(this.children[i].prepare, props)));
+      }
+    }
+    this.swipeable = React.createElement(SwipeableViews, {key: this.getKey('swipeable'), axis: (props.theme.direction === 'rtl' ? 'x-reverse' : 'x'), index: tab, inChangeIndex: (index) => {setTab(index);}}, tabs);
+    return React.createElement(React.Fragment, {key: this.getKey('root')}, [this.appbar, this.swipeable]);
   }
 
-  setLabel(avalue) {
-    this.labeltext = avalue;
-    if(!this.label) {
-      this.label = document.createElement('a');
-      this.label.className = 'nav-link';
-      this.label.setAttribute('data-toggle','tab');
-      this.label.setAttribute('aria-selected','false');
-      if(this.hint) {
-        this.label.textContent = this.labeltext+' ';
-        this.label.appendChild(this.hint);
-      }
-    }
-    if(!this.hint) {
-      this.label.textContent = this.labeltext;
-    }
-    return true;
-  }
-
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {id: avalue};
-    } else if((typeof avalue == 'object') && (typeof avalue.value == 'undefined')) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value != 'undefined') {
-      for(var property in avalue.value) {
-        if(typeof avalue.value[property] != 'undefined') {
-          for(var i=0; i<this.content.childElementCount; i++) {
-            if(typeof this.content.childNodes[i].widget != 'undefined') {
-              if(this.content.childNodes[i].widget.getID()=='') {
-                this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
-              } else if(this.content.childNodes[i].widget.getID()==property) {
-                this.content.childNodes[i].widget.setValue(avalue.value[property]);
-              }
-            }
-          }
-        }
-      }
-    }
-    if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='tab-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') {
-      this.node.id=avalue.id;
-      this.node.setAttribute('aria-labelledby',avalue.id+'-tab');
-      this.label.id=avalue.id+'-tab';
-      this.label.href='#'+avalue.id;
-      this.label.setAttribute('aria-controls',avalue.id);
-    }
-    return true;
-  }
-
-  /**
-  * \fn bool resize()
-  * Масштабирует дочерние элементы командой resize
-  * \return Истину при успешном масштабировании дочерних элементов управления
-  */
-  resize() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.resize();
-      }
-    }
-    return result;
-  }
-
-  disable() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.disable();
-      }
-    }
-    return result;
-  }
-  disabled() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.disabled();
-      }
-    }
-    return result;
-  }
-  enable() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.enable();
-      }
-    }
-    return result;
-  }
-  getID() {
-    return this.node.id;
-  }
-  getValue() {
-    var result = {};
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        var value = this.content.childNodes[i].widget.getValue();
-        var id = this.content.childNodes[i].widget.getID();
-        if(value!=null) {
-          if(id=='') {
-            result=Object.assign(result,value);
-          } else {
-            result[id]=value;
-          }
-        }
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        if(this.content.childNodes[i].widget.label) {
-          this.content.childNodes[i].widget.label.classList.remove('col');
-          this.content.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.content.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.content.childNodes[i].widget.inputdiv != 'undefined') {
-          this.content.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.content.childNodes[i].widget.simplify != 'undefined') {
-          this.content.childNodes[i].widget.simplify();
-        }
-      }
-    }
-    return true;
-  }
 }
 
 widgets.dialog=class dialogWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
-    this.onOpened=null;
-    this.onOpen=null;
-    this.onClosed=null;
-    this.onClose=null;
-    this.onSave=null;
-    this.node = document.createElement('div');
-    this.node.className = 'modal fade';
-    this.node.widget = this;
-    this.dialog = document.createElement('div');
-    this.dialog.className = 'modal-dialog modal-lg';
-    this.dialog.role='document';
-    this.node.appendChild(this.dialog);
-    this.form = document.createElement('div');
-    this.form.className = 'modal-content';
-    this.dialog.appendChild(this.form);
-    this.header = document.createElement('div');
-    this.header.className = 'modal-header';
-    if(!this.label) {
-      this.setLabel('');
-    }
-    this.header.appendChild(this.label);
-    this.form.appendChild(this.header);
-
-    this.closexbtn = document.createElement('button');
-    this.closexbtn.type = 'button';
-    this.closexbtn.className = 'close';
-    this.closexbtn.dataset.dismiss = 'modal';
-    this.closexbtn.setAttribute('aria-label', _('close','Закрыть'));
-    this.closexbtnlabel = document.createElement('span');
-    this.closexbtnlabel.setAttribute('aria-hidden', true);
-    this.closexbtnlabel.textContent = '×';
-    this.closexbtn.appendChild(this.closexbtnlabel);
-
-    this.header.appendChild(this.closexbtn);
-    this.content = document.createElement('div');
-    this.content.className = 'modal-body';
-    this.content.widget=this;
-    this.form.appendChild(this.content);
-
-    this.footer = document.createElement('div');
-    this.footer.className = 'modal-footer';
-    this.footer.widget=this;
-    this.form.appendChild(this.footer);
-
-    this.closebtn = new widgets.button(this.footer, {class: 'secondary', id: 'close'}, _('close','Закрыть'));
-    this.closebtn.node.dataset.dismiss = 'modal';
-
-    this.savebtn = new widgets.button(this.footer, {class: 'success', id: 'save'}, _('save','Сохранить'));
-    this.savebtn.onClick=this.saveClick;
-
-    $(this.node).on('show.bs.modal', this.formShow);
-    $(this.node).on('hide.bs.modal', this.formHide);
-    $(this.node).on('shown.bs.modal', this.formShown);
-    $(this.node).on('hidden.bs.modal', this.formHidden);
-    if((typeof data != 'undefined') && data ) this.setValue(data);
+    this.itemsalign = {
+      xs: 12,
+      xl: 6,
+    }; 
+    this.buttons = [];
+    this.maxWidth = null;
+    this.fullWidth = false;
+    this.hidden = true;
+    this.onOpened = null;
+    this.onOpen = null;
+    this.onClosed = null;
+    this.onClose = null;
+    this.onSave = null;
+    this.onReset = null;
+    this.onReturn = null;
+    this.onDelete = null;
+    this.hasclose = true;
+    this.color = null;
+    this.elementlabel = null;
+    this.appendfunc = null;
+    this.applyfunc = null;
+    this.resetfunc = null;
+    this.renderLock();
+    if((isSet(data)) && data) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  saveClick(sender) {
-    var result=false;
-    if(sender.node.parentNode.widget.onSave) {
-      result=sender.node.parentNode.widget.onSave(sender.node.parentNode.widget);
-    }
-    if(result) sender.node.parentNode.widget.hide();
-    return true;
-  }
-  formShow(sender) {
-    if(sender.target.widget.onOpen) {
-      return sender.target.widget.onOpen(sender.target.widget);
-    }
-    return true;
-  }
-  formHide(sender) {
-    if(sender.target.widget.onClose) {
-      return sender.target.widget.onClose(sender.target.widget);
-    }
-    return true;
-  }
-  formShown(sender) {
-    if(sender.target.widget.onOpened) {
-      return sender.target.widget.onOpened(sender.target.widget);
-    }
-    return true;
-  }
-  formHidden(sender) {
-    if(sender.target.widget.onCloseed) {
-      return sender.target.widget.onClosed(sender.target.widget);
-    }
-    return true;
-  }
-  setLabel(avalue) {
-    this.labeltext = avalue;
-    if(!this.label) {
-      this.label = document.createElement('h5');
-      this.label.className = 'modal-title';
-      if(this.hint) {
-        this.label.textContent = this.labeltext+' ';
-        this.label.appendChild(this.hint);
-      }
-    }
-    if(!this.hint) {
-      this.label.textContent = this.labeltext;
-    }
-    return true;
-  }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {id: avalue};
-    } else if((typeof avalue == 'object') && (typeof avalue.value == 'undefined')) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value != 'undefined') {
-      for(var property in avalue.value) {
-        if(typeof avalue.value[property] != 'undefined') {
-          for(var i=0; i<this.content.childElementCount; i++) {
-            if(typeof this.content.childNodes[i].widget != 'undefined') {
-              if(this.content.childNodes[i].widget.getID()=='') {
-                this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
-              } else if(this.content.childNodes[i].widget.getID()==property) {
-                this.content.childNodes[i].widget.setValue(avalue.value[property]);
-              }
-            }
-          }
-        }
-      }
-    }
-    if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='dialog-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') this.node.id=avalue.id;
-    return true;
-  }
 
-  /**
-  * \fn bool resize()
-  * Масштабирует дочерние элементы командой resize
-  * \return Истину при успешном масштабировании дочерних элементов управления
-  */
-  resize() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.resize();
-      }
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const fullScreen = useMediaQuery(maintheme.breakpoints.down('sm'));
+    this.container = React.createRef();
+    if(this.hinttext) {
+      this.hint = React.createElement(this.createChipHint, {theme: props.theme, key: this.getKey('hint')}, this.hinttext);
+      this.label = React.createElement(Typography, {key: this.getKey('label'), variant: 'h6', noWrap: true}, [(this.elementlabel?(this.labeltext+': '+this.elementlabel):this.labeltext), this.hint]);
+    } else {
+      this.label = React.createElement(Typography, {key: this.getKey('label'), variant: 'h6', noWrap: true}, (this.elementlabel?(this.labeltext+': '+this.elementlabel):this.labeltext));
     }
-    return result;
-  }
-
-  disable() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.disable();
-      }
+    if(this.color!==null) {
+      this.title = React.createElement(DialogTitle, {key: this.getKey('title'), theme: props.theme, style: {backgroundColor: props.theme.palette[this.color].light}}, this.label);
+    } else {
+      this.title = React.createElement(DialogTitle, {key: this.getKey('title'), theme: props.theme}, this.label);
     }
-    return result;
-  }
-  disabled() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.disabled();
-      }
-    }
-    return result;
-  }
-  enable() {
-    var result = true;
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        result = result && this.content.childNodes[i].widget.enable();
-      }
-    }
-    return result;
-  }
-  getID() {
-    return this.node.id;
-  }
-  getValue() {
-    var result = {};
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        var value = this.content.childNodes[i].widget.getValue();
-        var id = this.content.childNodes[i].widget.getID();
-        if(value!=null) {
-          if(id=='') {
-            result=Object.assign(result,value);
+    let children = [];
+    for(let i in this.children) {
+      if(!this.children[i].hidden) {
+        let node = null;
+        if(this.itemsalign!==null) {
+          if(this.children[i].selfalign!==null) {
+            node = React.createElement(Grid, _extends({key: this.children[i].getID(), item: true}, this.children[i].selfalign), React.createElement(this.children[i].prepare, {theme: props.theme}));
           } else {
-            result[id]=value;
+            node = React.createElement(Grid, _extends({key: this.children[i].getID(), item: true}, this.itemsalign), React.createElement(this.children[i].prepare, {theme: props.theme}));
           }
+        } else {
+          node = React.createElement(this.children[i].prepare, {theme: props.theme, flexGrow: 1, key: this.children[i].getID()});
         }
+        if(this.children[i].hidesteps!==null) node = React.createElement(Hidden, _extends({key: this.children[i].getKey('hidden'), theme: props.theme}, this.children[i].hidesteps), node);
+        children.push(node);
       }
     }
-    return result;
+    if(this.itemsalign!==null) {
+      this.content = React.createElement(DialogContent, {key: this.getKey('dialogcontent'), theme: props.theme, ref: this.container}, React.createElement(Grid, {container: true, justifyContent: 'center', alignContent: 'center', spacing: 3}, children));
+    } else {
+      this.content = React.createElement(DialogContent, {key: this.getKey('dialogcontent'), theme: props.theme, ref: this.container}, children);
+    }
+    let buttons = [];
+
+    if(isSet(this.view)) buttons.push(React.createElement(Tooltip, {key: this.getKey('removebtn'), theme: props.theme, arrow: true, title: _('Удалить'), 'aria-label': 'reset'}, React.createElement(Zoom, {in: (this.appendfunc!==null)}, React.createElement(Button, {theme: props.theme, color: 'error', variant: 'contained', onClick: async (e) => {
+      if(await this.view.remove(this.view.data.id, this.view.data.title) !== false) {
+        if(this.onDelete) this.onDelete(this, this.view.data);
+        this.hide();
+      }
+    }, startIcon: React.createElement(DeleteSharpIcon)}, _('Удалить')))));
+    // buttons.push(React.createElement(Tooltip, {key: this.getKey('addbtn'), theme: props.theme, arrow: true, title: _('Добавить'), 'aria-label': 'add'}, React.createElement(Zoom, {in: ((this.appendfunc!==null)&&(this.applyfunc===null))}, React.createElement(Button, {theme: props.theme, color: 'secondary', variant: 'contained', onClick: this.appendfunc, startIcon: React.createElement(AddIcon)}, _('Добавить')))));
+    buttons.push(React.createElement(Tooltip, {key: this.getKey('applybtn'), theme: props.theme, arrow: true, title: _('Применить'), 'aria-label': 'apply'}, React.createElement(Zoom, {in: (this.applyfunc!==null)}, React.createElement(Button, {theme: props.theme, color: 'secondary', variant: 'contained', onClick: async (e) => {this.applyfunc(e); if(this.onSave) this.onSave(this, this.view.data); this.hide(); }, startIcon: React.createElement(DoneIcon)}, _('Применить')))));
+    buttons.push(React.createElement(Tooltip, {key: this.getKey('resetbtn'), theme: props.theme, arrow: true, title: _('Сбросить'), 'aria-label': 'reset'}, React.createElement(Zoom, {in: (((this.applyfunc!==null)||(this.appendfunc!==null))&&(this.resetfunc!==null))}, React.createElement(Button, {theme: props.theme, color: 'error', variant: 'contained', onClick: async (e) => {this.resetfunc(e); if(this.onReset) this.onReset(this); }, startIcon: React.createElement(RotateLeftIcon)}, _('Сбросить')))));
+
+    for(let i in this.buttons) {
+      if(!this.buttons[i].hidden) {
+        let node = React.createElement(this.buttons[i].prepare, {theme: props.theme, flexGrow: 1, key: this.buttons[i].getID()});
+        if(this.buttons[i].hidesteps!==null) node = React.createElement(Hidden, _extends({key: this.buttons[i].getKey('hidden'), theme: props.theme}, this.buttons[i].hidesteps), node);
+        buttons.push(node);
+      }
+    }
+
+    if(this.hasclose) buttons.push(React.createElement(Tooltip, {key: this.getKey('closebtn'), theme: props.theme, arrow: true, title: _('Закрыть'), 'aria-label': 'reset'}, React.createElement(Button, {theme: props.theme, color: 'primary', onClick: () => { this.hide(); }}, _('Закрыть'))));
+    this.actions = React.createElement(DialogActions, {key: this.getKey('actions'), theme: props.theme}, buttons);
+    return React.createElement(Dialog, {
+      key: this.getKey('root'),
+      ref: this.dialog,
+      theme: props.theme,
+      fullScreen: fullScreen,
+      TransitionComponent: Slide,
+      fullWidth: this.fullWidth,
+      maxWidth: this.maxWidth,
+      keepMounted: true,
+      container: () => this.getContainer(),
+      open: !this.hidden,
+      onClose: () => {
+        if(this.onClose) {
+          if(this.onClose(this)) this.hide();
+        } else {
+          this.hide();
+        }
+      },
+    }, [this.title, this.content, this.actions]);
   }
-  show() {
-    $(this.node).modal('show');
+
+  setValue(avalue) {
+    if((!isSet(avalue)) || !avalue) avalue = {};
+    if(typeof avalue.maxWidth == 'string') {
+      this.maxWidth = avalue.maxWidth;
+    }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
+    }
+    if(isSet(avalue.fullWidth)) {
+      if(avalue.fullWidth) {
+        this.fullWidth = true;
+      } else {
+        this.fullWidth = false;
+      }
+    }
+    if(isSet(avalue.hasclose)) {
+      if(avalue.hasclose) {
+        this.hasclose = true;
+      } else {
+        this.hasclose = false;
+      }
+    }
+    super.setValue(avalue);
+  }
+
+  setReset(resetfunc) {
+    this.resetfunc = resetfunc;
+    this.redraw();
     return true;
   }
-  hide() {
-    $(this.node).modal('hide');
+  
+  setApply(applyfunc) {
+    this.applyfunc = async (e) => {
+      await applyfunc(e);
+    }
+    this.redraw();
     return true;
   }
 
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        if(this.content.childNodes[i].widget.label) {
-          this.content.childNodes[i].widget.label.classList.remove('col');
-          this.content.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.content.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.content.childNodes[i].widget.inputdiv != 'undefined') {
-          this.content.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.content.childNodes[i].widget.simplify != 'undefined') {
-          this.content.childNodes[i].widget.simplify();
+  setAppend(appendfunc) {
+    this.appendfunc = appendfunc;
+    this.redraw();
+    return true;
+  }
+  
+  setElement(elementlabel) {
+    this.elementlabel = elementlabel;
+    this.redraw();
+    return true;
+  }
+
+  getContainer() {
+    let parent = this;
+    while(parent.parent instanceof baseWidget) {
+      if(parent.parent.locked>0) {
+        locked = true;
+        break;
+      }
+      parent = parent.parent;
+    }
+    return parent.parent;
+  }
+
+  show() {
+    super.show();
+    if(this.onOpen) this.onOpen(this);
+  }
+
+}
+
+widgets.alert=class alertWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.severity = 'none';
+    this.onClose = null;
+    this.renderLock();
+    if((isSet(data)) && data) this.setValue(data);
+    this.renderUnlock();
+    this.header = null;
+    if(this.severity !== 'none') {
+      switch(this.severity) {
+        case 'error': this.header = _('Ошибка выполнения!'); break;
+        case 'warning': this.header = _('Внимание!'); break;
+        case 'info': this.header = _('Информационное собщение'); break;
+        case 'success': this.header = _('Успешная операция'); break;
+        default: this.header = _("Уведомление");
+      }
+    }
+    if (Notification.permission === "default") {
+      Notification.requestPermission(function (permission) {});
+    }
+    if(!window.focused) {
+      if (("Notification" in window)) {
+        // Проверка разрешения на отправку уведомлений
+        if (Notification.permission === "granted") {
+          // Если разрешено, то создаём уведомление
+          let notification = new Notification(this.header, {
+            body: this.labeltext,
+            icon: '/favicon.svg'
+          });
+        }      
+        // В противном случае, запрашиваем разрешение
+        else if (Notification.permission !== 'denied') {
+          Notification.requestPermission(function (permission) {
+            // Если пользователь разрешил, то создаём уведомление
+            if (permission === "granted") {
+              let notification = new Notification(this.header, {
+                body: this.labeltext,
+                icon: '/favicon.svg'
+              });
+            }
+          });
+        }    
+      }
+    }
+    this.setParent(parent);
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const [open, setOpen] = React.useState(true);
+    let duration = 2000;
+    if(this.severity !== 'none') {
+      if(this.severity == 'error') duration = 6000;
+      if(this.severity == 'warning') duration = 4000;
+    }
+    if(this.severity !== 'none') {
+      return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(Snackbar, {key: this.getKey('snack'), TransitionComponent: TransitionRight, open: open, autoHideDuration: duration, onClose: () => {setOpen(false); if(this.onClose) this.onClose(this);}, anchorOrigin: {vertical: 'top', horizontal: 'right'}}, React.createElement(Alert, {onClose: () => {setOpen(false); if(this.onClose) this.onClose(this);}, severity: this.severity, variant: 'filled'}, [React.createElement(AlertTitle, {}, this.header), this.labeltext])));
+    } else {
+      return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(Snackbar, {key: this.getKey('snack'), TransitionComponent: TransitionRight, open: open, autoHideDuration: duration, onClose: () => {setOpen(false); if(this.onClose) this.onClose(this);}, anchorOrigin: {vertical: 'top', horizontal: 'right'}, message: this.labeltext}));
+    }
+  }
+
+  setValue(avalue) {
+    if((!isSet(avalue)) || !avalue) avalue = {};
+    if(typeof avalue.severity == 'string') {
+      switch(avalue.severity) {
+        case 'error':
+        case 'warning':
+        case 'info':
+        case 'success': {
+          this.severity = avalue.severity
+        } break;
+        case 'danger' : {
+          this.severity = 'error';
+        } break;
+        default: {
+          this.severity = 'none';
         }
       }
     }
-    return true;
+    if(typeof avalue.onClose == 'function') {
+      this.onClose = avalue.onClose;
+    }
+    this.redraw();
   }
+
+  getValue() {
+    return null;
+  }
+
 }
 
 widgets.label=class labelWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) this.node.appendChild(this.label);
+    this.asHTML = false;
+    this.variant = 'body1';
+    this.renderLock();
+    if((isSet(data)) && data) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    if(this.hinttext) {
+      this.hint = React.createElement(this.createChipHint, {key: this.getKey('hint'), theme: props.theme}, this.hinttext);
+    } else {
+      this.hint = null;
+    }
+    if(this.hint) {
+      this.label = React.createElement(Typography, {key: this.getKey('label'), theme: props.theme, variant: this.variant}, [this.labeltext, this.hint]);
+    } else {
+      if(this.asHTML) {
+        this.label = React.createElement(Typography, {key: this.getKey('label'), theme: props.theme, variant: this.variant, dangerouslySetInnerHTML: { __html: this.labeltext}});
+      } else {
+        this.label = React.createElement(Typography, {key: this.getKey('label'), theme: props.theme, variant: this.variant}, this.labeltext);
+      }
+    }
+    return this.label;
+  }
+
+  setValue(avalue) {
+    if((!isSet(avalue)) || !avalue) avalue = {};
+    if(isSet(avalue.asHTML)) {
+      if(avalue.asHTML) {
+        this.asHTML = true;
+      } else {
+        this.asHTML = false;
+      }
+    }
+    if(typeof avalue.variant == 'string') {
+      this.variant = avalue.variant;
+    }
+  }
+
+}
+
+widgets.divider=class dividerWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.vertical = false;
+    this.variant = 'middle';
+    this.renderLock();
+    if((isSet(data)) && data) this.setValue(data);
+    this.renderUnlock();
+    this.setParent(parent);
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    this.label = React.createElement(Divider, {key: this.getKey('root'), theme: props.theme, variant: this.variant, orientation: this.vertical?'vertical':'horizontal'}, [this.labeltext]);
+    return this.label;
+  }
+
+  setValue(avalue) {
+    if((!isSet(avalue)) || !avalue) avalue = {};
+    if(isSet(avalue.vertical)) {
+      if(avalue.asHTML) {
+        this.vertical = true;
+      } else {
+        this.vertical = false;
+      }
+    }
+    if(typeof avalue.variant == 'string') {
+      this.variant = avalue.variant;
+    }
+  }
+
 }
 
 widgets.input=class inputWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) this.node.appendChild(this.label);
-    this.inputdiv = document.createElement('div');
-    if(this.label) {
-      this.inputdiv.className='col-12 col-md-7 input-group';
-    } else {
-      this.inputdiv.className='col-12 input-group';
-    }
-    this.input = document.createElement('input');
-    this.input.type='text';
-    this.input.className='form-control';
-    this.input.widget=this;
-    this.input.oninput=this.inputInput;
-    this.input.onkeypress=this.inputKeypress;
-    this.showbtn = document.createElement('div');
-    this.showbtn.className='btn-group-toggle';
-    this.showbtn.dataset.toggle='buttons';
-    this.showbtn.style.display='none';
-    this.showbtnlabel = document.createElement('label');
-    this.showbtnlabel.className = 'btn btn-secondary oi oi-eye';
-    this.showbtnlabel.style.minWidth='2.3rem';
-    this.showbtnlabel.style.top='0px';
-    this.showbtnlabel.style.lineHeight='1.5';
-    this.showbtn.appendChild(this.showbtnlabel);
-    this.showbtncheck = document.createElement('input');
-    this.showbtncheck.type='checkbox';
-    this.showbtncheck.autocomplete='off';
-    this.showbtncheck.onchange=this.showPwdChange;
-    this.showbtncheck.widget=this;
-    this.showbtnlabel.appendChild(this.showbtncheck);
+    this.basestyle = (theme) => ({
+      input: {
+        flex: 1,
+      },
+      startButton: {
+        padding: 10,
+      },
+      divider: {
+        height: 28,
+        margin: 4,
+      },
+    });
+    this.mode = 'standard';
+    this.lines = 1;
+    this.value = '';
+    this.error = false
+    this.small = false
+    this.expand = false;
+    this.password = false;
+    this.secure = false;
+    this.color = 'secondary';
+    this.icon = null;
+    this.prefix = null;
+    this.readonly = false;
+    this.defaultvalue = null;
+    this.placeholder = null;
+    this.pattern = null;
+    this.required = false;
     this.onInput=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.inputdiv.appendChild(this.input);
-    this.inputdiv.appendChild(this.showbtn);
-    this.node.appendChild(this.inputdiv);
+    this.onChange=null;
+    this.onEnter=null;
+    this.renderLock();
+    if((isSet(data)) && data) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  showPwdChange(sender) {
-    var widget = sender.target.widget;
-    if(sender.target.checked) {
-      widget.input.type='text';
-    } else {
-      widget.input.type='password';
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const [showPassword, setShowPassword] = React.useState(false);
+    const useStyles = makeStyles(this.basestyle(colorscheme));
+    const classes = useStyles();
+    const [value, setValue] = React.useState(this.value);
+    if(value != this.value) setValue(this.value);
+    let flexGrow = null;
+    if(isSet(props.flexGrow)) flexGrow = props.flexGrow;
+    if(this.loading) {
+      this.label = React.createElement(InputLabel, {key: this.getKey('label'), color: this.color, htmlFor: this.getID()}, this.labeltext);
+      if(this.hinttext) {
+        this.hint = React.createElement(FormHelperText, {key: this.getKey('hint')}, this.hinttext);
+      } else {
+        this.hint = null;
+      }
+      this.input = React.createElement(Select, {
+        key: this.getKey('select'), 
+        color: this.color,
+        value: React.createElement(Skeleton, {variant: 'text'}),
+        open: false,
+        renderValue: (value) => {
+          return React.createElement(Skeleton, {variant: 'text'});
+        },
+        disabled: this.disabled,
+        IconComponent: null,
+        displayEmpty: false,
+      }, []);
+      return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(FormControl, {className: ((this.parent instanceof widgets.section) && (this.parent.itemsalign==null))?classes.controlinline:classes.control, style: {flexGrow: flexGrow, width: isSet(props.width)?props.width:null}, fullWidth: ((this.parent instanceof baseWidget) && (this.parent.itemsalign!==null))}, [this.label, this.input, this.hint]));
+    } else {   
+      this.label = React.createElement(InputLabel, {key: this.getKey('label'), color: this.color, required: this.required, htmlFor: this.getID()}, this.labeltext);
+      if(this.hinttext) {
+        this.hint = React.createElement(FormHelperText, {key: this.getKey('hint')}, this.hinttext);
+      } else {
+        this.hint = null;
+      }
+      let items = [];
+      let subitems = [];
+      items.push(this.label);
+      let icon = null;
+      if(this.icon && (isSet(window[this.icon]))) icon = React.createElement(InputAdornment, {key: this.getKey('icon'), position: 'start'}, React.createElement(window[this.icon], {className: classes.startButton}));
+      if(this.prefix) subitems.push(this.prefix);
+      if(this.password&&!this.secure) subitems.push(React.createElement(IconButton, {
+                                                        key: this.getKey('passwdbtn'),
+                                                        theme: props.theme,
+                                                        onClick: () => {setShowPassword(!showPassword);},
+                                                        onMouseDown: (e) => {e.preventDefault();}
+                                                      }, showPassword?(React.createElement(VisibilityOffIcon)):(React.createElement(VisibilityIcon)))
+                                                    );
+      if(this.children.length>0) subitems.push(React.createElement(Divider, {key: this.getKey('divider'), className: classes.divider, orientation: 'vertical'}));
+      for(let i in this.children) {
+        if(!this.children[i].hidden) {
+          subitems.push(React.createElement(this.children[i].prepare, {key: this.children[i].getID(), theme: props.theme}));
+        }
+      }
+      let endandor = null;
+      if(subitems.length) {
+        endandor = React.createElement(InputAdornment, {key: this.getKey('endandor'), position: 'end'}, subitems);
+      }
+      this.input = React.createElement(ReactInputMask, {
+        key: this.getKey('mask'),
+        value: value,
+        mask: this.pattern,
+        disabled: this.disabled,
+        readOnly: this.readonly,
+        onChange: (e) => {
+          this.value = e.target.value;
+          if(this.onChange) this.onChange(this, props);
+          setValue(this.value);
+        },
+        onInput: (e) => {
+          if(this.onInput) this.onInput(this, props);
+        },
+        onKeyDown: (e) => {
+          if (e.key === "Enter") {
+            if(this.onEnter) this.onEnter(this, props);
+          }
+        },
+      }, React.createElement(Input, {
+        key: this.getKey('input'),
+        color: this.color,
+        className: classes.input,
+        startAdornment: icon,
+        endAdornment: endandor,
+        placeholder: this.placeholder,
+        error: this.error,
+        multiline: this.lines>1,
+        rowsMax: this.lines,
+        inputProps: {
+          disabled: this.disabled,
+          autocomplete: this.password?"new-password":null,
+          type: (this.password && !showPassword)?'password':'text'
+        }
+      }) );
+      items.push(this.input);
+      if(this.hint) items.push(this.hint);
+      return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(FormControl, {error: this.error, style: {flexGrow: flexGrow, alignSelf: ((this.parent instanceof widgets.section)&&(this.parent.itemsalign==null))?'flex-start':'auto'}, fullWidth: ((this.parent instanceof baseWidget) && (this.parent.itemsalign!==null)), disabled: this.disabled}, items));
     }
   }
-  inputInput(sender) {
-    var result = true;
-    if(sender.target.widget.onInput) result=sender.target.widget.onInput(sender.target.widget, {id: sender.target.widget.getID(), text: sender.target.widget.getValue()});
-    return false;
-  }
-  inputKeypress(sender) {
-    var BACKSPACE = 8;
-    var DELETE = 46;
-    var TAB = 9;
-    var LEFT = 37 ;
-    var UP = 38 ;
-    var RIGHT = 39 ;
-    var DOWN = 40 ;
-    var END = 35 ;
-    var HOME = 35 ;
-    var result = false;
-    // Checking backspace and delete  
-    if(sender.keyCode == BACKSPACE || sender.keyCode == DELETE || sender.keyCode == TAB 
-        || sender.keyCode == LEFT || sender.keyCode == UP || sender.keyCode == RIGHT || sender.keyCode == DOWN)  {
-        result = true;
-    }
-    if(sender.target.pattern) {
-      var expr=RegExp('^'+sender.target.pattern+'$','g');
-      result = expr.test(sender.target.value.substr(0,sender.target.selectionStart)+sender.key+sender.target.value.substr(sender.target.selectionEnd));
-    } else result = true;
-    return result;
-  }
+
   setValue(avalue) {
+    if((!isSet(avalue))) avalue = {};
     if(typeof avalue == 'string') {
       avalue = {value: avalue};
     } else if(typeof avalue == 'number') {
       avalue = {value: String(avalue)};
     }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='input-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.pattern == 'undefined') avalue.pattern=null;
-    if(typeof avalue.value == 'string') this.input.value=avalue.value;
-    if(avalue.pattern) this.input.pattern=avalue.pattern;
-    if(typeof avalue.placeholder == 'string') this.input.placeholder=avalue.placeholder;
-    if(typeof avalue.password != 'undefined') {
+    if(typeof avalue.lines == 'number') {
+      this.lines = avalue.lines;
+    }
+    if(typeof avalue.default != 'undefined') {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
+    }
+    if(typeof avalue.value == 'string') {
+      this.value = avalue.value;
+    }
+    if(typeof avalue.icon == 'string') {
+      this.icon = avalue.icon;
+    }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
+    }
+    if(typeof avalue.pattern == 'string' || avalue.pattern instanceof RegExp || avalue.pattern instanceof Array) {
+      this.pattern = avalue.pattern;
+    }
+    if(typeof avalue.placeholder == 'string') {
+      this.placeholder = avalue.placeholder;
+    }
+    if(typeof avalue.prefix == 'string') {
+      this.prefix = avalue.prefix;
+    }
+    if(typeof avalue.mode == 'string') {
+      if(avalue.mode == 'outlined') {
+        this.mode = 'outlined';
+      } else 
+      if(avalue.mode == 'filled') {
+        this.mode = 'filled';
+      } else this.mode = 'standard';
+    }
+    if(isSet(avalue.password)) {
       if(avalue.password) {
-        this.showbtn.style.display='inline-block';
-        this.input.type='password';
+        this.password = true;
       } else {
-        this.input.type='text';
-        this.showbtn.style.display='none';
+        this.password = false;
       }
     }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
+    if(isSet(avalue.secure)) {
+      if(avalue.secure) {
+        this.secure = true;
+      } else {
+        this.secure = false;
+      }
     }
+    if(isSet(avalue.required)) {
+      if(avalue.required) {
+        this.required = true;
+      } else {
+        this.required = false;
+      }
+    }
+    if(isSet(avalue.readonly)) {
+      if(avalue.readonly) {
+        this.readonly = true;
+      } else {
+        this.readonly = false;
+      }
+    }
+    if(isSet(avalue.error)) {
+      if(avalue.error) {
+        this.error = true;
+      } else {
+        this.error = false;
+      }
+    }
+    if(isSet(avalue.small)) {
+      if(avalue.small) {
+        this.small = true;
+      } else {
+        this.small = false;
+      }
+    }
+    if(isSet(avalue.expand)) {
+      if(avalue.expand) {
+        this.expand = true;
+      } else {
+        this.expand = false;
+      }
+    }
+    this.redraw();
     return true;
   }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
-  getValue() {
-    return this.input.value;
-  }
-}
 
-widgets.text=class textWidget extends baseWidget {
-  constructor(parent, data, label, hint) {
-    super(parent,data,label,hint);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) this.node.appendChild(this.label);
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.className='col-12';
-    this.input = document.createElement('textarea');
-    this.input.className='form-control';
-    this.input.widget=this;
-    this.input.oninput=this.inputInput;
-    this.input.onkeypress=this.inputKeypress;
-    this.onInput=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.inputdiv.appendChild(this.input);
-    this.node.appendChild(this.inputdiv);
-    this.setParent(parent);
-  }
-  inputInput(sender) {
-    var result = true;
-    if(sender.target.widget.onInput) result=sender.target.widget.onInput(sender.target.widget, {id: sender.target.widget.getID(), text: sender.target.widget.getValue()});
-    return false;
-  }
-  inputKeypress(sender) {
-    var BACKSPACE = 8;
-    var DELETE = 46;
-    var TAB = 9;
-    var LEFT = 37 ;
-    var UP = 38 ;
-    var RIGHT = 39 ;
-    var DOWN = 40 ;
-    var END = 35 ;
-    var HOME = 35 ;
-    var result = false;
-    // Checking backspace and delete  
-    if(sender.keyCode == BACKSPACE || sender.keyCode == DELETE || sender.keyCode == TAB 
-        || sender.keyCode == LEFT || sender.keyCode == UP || sender.keyCode == RIGHT || sender.keyCode == DOWN)  {
-        result = true;
-    }
-    if(sender.target.pattern) {
-      var expr=RegExp('^'+sender.target.pattern+'$','g');
-      result = expr.test(sender.target.value.substr(0,sender.target.selectionStart)+sender.key+sender.target.value.substr(sender.target.selectionEnd));
-    } else result = true;
-    return result;
-  }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {value: avalue};
-    } else if(typeof avalue == 'number') {
-      avalue = {value: String(avalue)};
-    }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='text-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.pattern == 'undefined') avalue.pattern=null;
-    if(typeof avalue.value == 'string') this.input.value=avalue.value;
-    if(avalue.pattern) this.input.pattern=avalue.pattern;
-    if(typeof avalue.placeholder == 'string') this.input.placeholder=avalue.placeholder;
-    if(typeof avalue.rows != 'undefined') {
-      this.input.rows=avalue.rows;
-      this.input.style.resize='none';
-    }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-    }
-    return true;
-  }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
   getValue() {
-    return this.input.value;
+    if((this.default!==null)&&(this.value==='')) return this.default;
+    return this.value;
   }
 }
 
 widgets.file=class fileWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) this.node.appendChild(this.label);
-    this.inputdiv = document.createElement('div');
-    if(this.label) {
-      this.inputdiv.className='col-12 col-md-7';
-    } else {
-      this.inputdiv.className='col-12';
-    }
-    this.inputdivreal = document.createElement('div');
-    this.inputdivreal.className='custom-file';
-    this.inputdiv.appendChild(this.inputdivreal);
-    this.input = document.createElement('input');
-    this.input.type='file';
-    this.input.className='custom-file-input';
-    this.input.setAttribute('lang','ru');
-    this.input.widget=this;
-    this.input.onchange=this.inputChange;
-    this.placeholder = document.createElement('label');
-    this.placeholder.className='custom-file-label';
-    this.onChange=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.inputdivreal.appendChild(this.input);
-    this.inputdivreal.appendChild(this.placeholder);
-    this.node.appendChild(this.inputdiv);
+    this.multiple = false;
+    this.value = null;
+    this.accept = null;
+    this.color = 'primary';
+    this.onChange = null;
+    this.btnhidden = false;
     this.setParent(parent);
   }
-  inputChange(sender) {
-    var result = true;
-    if(typeof sender.target.files[0] != 'undefined') {
-      sender.target.widget.placeholder.textContent=sender.target.files[0].name;
-      if(sender.target.widget.onChange) result=sender.target.widget.onChange(sender.target.widget, {id: sender.target.widget.getID(), data: sender.target.files[0]});
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    this.inputref = React.createRef();
+    this.input = React.createElement('input', {key: this.getKey('input'), ref: this.inputref, accept: this.accept, style: {display: 'none'}, id: this.getID(), multiple: this.multiple, type: 'file', onChange: (e) => {this.value = e.target.files; if(this.onChange) this.onChange(this, props);}});
+    if(this.children.length>0) {
+      let children = [];
+      for(let i in this.children) {
+        if(!this.children[i].hidden) {
+          children.push(React.createElement(this.children[i].prepare, {key: this.children[i].getID(), theme: props.theme}));
+        }
+      }
+      this.label = React.createElement('label', {key: this.getKey('label'), htmlFor: this.getID()}, children);
+    } else {
+      this.label = React.createElement('label', {key: this.getKey('label'), htmlFor: this.getID()}, 
+        React.createElement(Button, {theme: props.theme, variant: 'contained', color: this.color, component: 'span'}, this.labeltext?this.labeltext:_('Обзор...'))
+      );
     }
-    return false;
+    return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(React.Fragment, {}, [this.input, this.label]));
   }
+
   setValue(avalue) {
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='file-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.placeholder == 'string') this.placeholder.textContent=avalue.placeholder;
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-      this.placeholder.htmlFor=this.input.id;
+    if((!isSet(avalue)) || !avalue) avalue = {};
+    if(typeof avalue.accept == 'string') {
+      this.accept = avalue.accept;
     }
-    if(typeof avalue.accept != 'undefined') {
-      this.input.accept=avalue.accept;
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
     }
-    if(typeof avalue.returndata != 'undefined') {
-      this.returndata = false;
+    if(isSet(avalue.multiple)) {
+      if(avalue.multiple) {
+        this.multiple = true;
+      } else {
+        this.multiple = false;
+      }
     }
-    return true;
+    this.redraw();
   }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
+
   getValue() {
-    if((typeof this.input.files == 'undefined')||(typeof this.input.files[0] == 'undefined')) return null;
-    return this.input.files[0];
+    let value = [];
+    for(let i in this.value) {
+      if(this.value[i] instanceof File) value.push(this.value[i]);
+    }
+    return value;
   }
+
+  open() {
+    this.inputref.current.click();
+  }
+
+  hide() {
+    this.selfalign = {style: {display: 'none'}};
+    this.btnhidden = true;
+    this.render();
+  }
+
+  show() {
+    this.selfalign = null;
+    this.btnhidden = false;
+    this.render();
+  }
+
+  reset() {
+    this.value = null;
+  }
+
 }
 
 widgets.select=class selectWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
+    this.basestyle = {
+      control: {
+        margin: maintheme.spacing(1),
+        minWidth: '120px !important',
+      },      
+      controlinline: {
+        margin: maintheme.spacing(1),
+        minWidth: '120px !important',
+        alignSelf: 'flex-start',
+      },      
+      popper: {
+        width: 'max-content',
+      },
+      fullscreen: {
+        width: '100vw !important',
+        height: '100vh !important',
+        position: 'fixed',
+        display: 'block',
+        left: '0',
+        top: '0',
+        zIndex: 4000,
+        backgroundColor: 'white',
+      },
+      fullscreenPaper: {
+        height: 'calc( 100% - '+maintheme.spacing(6)+' ) !important',
+        width: '100% !important',
+      },
+      fullscreenList: {
+        display: 'block !important',
+        position: 'absolute',
+        maxHeight: '100% !important',
+        height: '100% !important',
+        width: '100% !important',
+      },
+      fullscreenClose: {
+        display: 'block !important',
+        position: 'absolute',
+        bottom: '0',
+        left: '0',
+        height: maintheme.spacing(6)+' !important',
+        width: 'calc( 100% - '+maintheme.spacing(4)+' ) !important',
+        paddingLeft: maintheme.spacing(2),
+        paddingRight: maintheme.spacing(2),
+      },
+      masterLabel: {
+        display: 'flex',
+        lineHeight: '1rem !important',
+      },
+      subLabel: {
+        display: 'flex',
+        lineHeight: '0.7rem !important',
+        fontSize: '0.7rem !important',
+      }
+    };
+    this.value = '';
+    this.mode = 'standard';
+    this.color = 'primary';
+    this.minlines = 2;
+    this.icon = null;
+    this.multiple = false;
+    if(!isSet(this.__proto__.views)) this.__proto__.views = {};
+    this.dialogview = null;
+    this.minidialog = new widgets.section(null);
+    this.minidialog.hide();
+    this.minidialog.setApply(() => {
+      if(this.onApply) {
+        this.onApply(this, this.minidialog.view.getValue());
+      } else {
+        this.minidialog.view.send();
+      }
+    });
+    this.prefix = null;
+    this.readonly = true;
+    this.defaultvalue = null;
+    this.placeholder = null;
+    this.onSelect=null;
+    this.onChipText=null;
+    this.onOptionText=null;
+    this.onOptionVisible=null;
     this.onChange = null;
+    this.onEdit = null;
+    this.onDelete = null;
+    this.onAppend = null;
+    this.onApply = null;
     this.options = [];
-    this.searchmode=null;
-    this.search=false;
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) this.node.appendChild(this.label);
-    this.inputdiv = document.createElement('div');
-    if(this.label) {
-      this.inputdiv.className='col-12 col-md-7';
-    } else {
-      this.inputdiv.className='col-12';
-    }
-    this.input = document.createElement('select');
-    this.input.className='custom-select col';
-    this.input.widget=this;
-    this.input.onchange = this.changeSelect;
-    this.inputdiv.appendChild(this.input);
-    if(typeof data != 'undefined') this.setValue(data);
-    this.node.appendChild(this.inputdiv);
+    this.hiddenreal = false;
+    this.renderLock();
+    if(isSet(data)) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  changeSelect(sender) {
-    var result = true;
-    if(sender.target.widget.onChange) result = sender.target.widget.onChange(sender.target.widget);
-    return result;
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    const fullScreen =  useMediaQuery(maintheme.breakpoints.down('sm'));
+    const [updated, setUpdated] = React.useState(false);
+    const [opened, setOpened] = React.useState(false);
+    this.updated = updated;
+    this.setUpdated = setUpdated;
+    const popperWidth = (props) => {
+      if(fullScreen) {
+        return React.createElement(Box, {className: classes.fullscreen, placement: "bottom-start"}, [
+          React.createElement(Box, {style: {}}, props.children),
+          React.createElement(Box, {className: classes.fullscreenClose}, [
+            React.createElement(Button, {variant: 'contained', color: 'primary', fullWidth: true, startIcon: React.createElement(ArrowBackSharpIcon), onClick: () => {
+              this.minidialog.hide();
+            }}, _('Закрыть')),
+          ]),
+        ]);
+      } else {
+        return React.createElement(MaterialUI.Popper, _extends(props, {style: this.basestyle.popper, placement: "bottom-start"}));
+      }
+    }
+    const embeddedForm = (aprops) => {
+      return React.createElement(React.Fragment, {}, [
+        React.createElement(Box, {className: classes.fullscreenPaper}, React.createElement(this.minidialog, {theme: props.theme})),
+        React.createElement(Box, {className: classes.fullscreenClose}, [
+          React.createElement(Button, {variant: 'contained', color: 'secondary', fullWidth: true, startIcon: React.createElement(DoneSharpIcon), onClick: () => {
+            if(this.minidialog.applyfunc) this.minidialog.applyfunc(this.minidialog);
+            this.minidialog.hide();
+          }}, _('Сохранить')),
+        ]),
+      ]);
+    }
+    let flexGrow = null;
+    if(isSet(props.flexGrow)) flexGrow = props.flexGrow;
+    if(this.loading) {
+      this.label = React.createElement(InputLabel, {key: this.getKey('label'), color: this.color, htmlFor: this.getID()}, this.labeltext);
+      if(this.hinttext) {
+        this.hint = React.createElement(FormHelperText, {key: this.getKey('hint')}, this.hinttext);
+      } else {
+        this.hint = null;
+      }
+      this.select = React.createElement(Select, {
+        key: this.getKey('select'), 
+        color: this.color,
+        value: React.createElement(Skeleton, {variant: 'text'}),
+        open: opened,
+        renderValue: (value) => {
+          return React.createElement(Skeleton, {variant: 'text'});
+        },
+        onOpen: (e) => {
+          // if(e.target==e.currentTarget || (e.target.nodeName == 'SPAN')) {
+          //   setOpened(true);
+          // }
+          // var evt = new MouseEvent("click", e.nativeEvent);
+          // e.target.dispatchEvent(evt);
+        },
+        onClose: (e) => {
+          // setOpened(false);
+        },
+        // onChange: (e) => {this.value = e.target.value; if(this.onChange) this.onChange(this, props); setUpdated(!updated);},
+        // multiple: this.multiple,
+        disabled: this.disabled,
+      }, []);
+      return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(FormControl, {className: ((this.parent instanceof widgets.section) && (this.parent.itemsalign==null))?classes.controlinline:classes.control, style: {flexGrow: flexGrow, width: isSet(props.width)?props.width:null}, fullWidth: ((this.parent instanceof baseWidget) && (this.parent.itemsalign!==null))}, [this.label, this.select, this.hint]));
+    } else {
+      if(this.readonly) {
+        this.label = React.createElement(InputLabel, {key: this.getKey('label'), color: this.color, htmlFor: this.getID()}, this.labeltext);
+        if(this.hinttext) {
+          this.hint = React.createElement(FormHelperText, {key: this.getKey('hint')}, this.hinttext);
+        } else {
+          this.hint = null;
+        }
+        let processitems = (items, dense) => {
+          let result = [];
+          for(let i in items) {
+            if(!isSet(items[i].value)) {
+              let option = items[i];
+              let label = this.onOptionText?(this.onOptionText(this, option, option)):option.title;
+              let avatar = null;
+              let action = null;
+              let labelstyle = {};
+              
+              if(isSet(option.avatar)) {
+                avatar = React.createElement(ListItemAvatar, {}, React.createElement(Avatar, {src: option.avatar}));
+              } else if(isSet(option.icon)) {
+                if(isSet(window[option.icon])) {
+                  avatar = React.createElement(ListItemAvatar, {}, React.createElement(Avatar, {}, React.createElement(window[option.icon])));
+                }
+              }
+              if(!(((this.dialogview==null)&&(this.onEdit==null))||(isSet(option.readonly)&&(option.readonly)))) {
+                action = React.createElement(ListItemSecondaryAction, {}, React.createElement(IconButton, {'aria-label': 'edit', onClick: () => {
+                  setOpened(false);
+                  if(this.onEdit!==null) {
+                    this.onEdit(this, option, option);
+                  } else {
+                    this.__proto__.views[this.dialogview].view.load(option.id);
+                    this.__proto__.views[this.dialogview].show();
+                  }
+                }}, React.createElement(EditSharpIcon)));
+                labelstyle = {paddingRight: props.theme.spacing(7)};
+              }
+              if(!((this.onDelete==null)||(isSet(option.readonly)&&(option.readonly)))) {
+                action = React.createElement(ListItemSecondaryAction, {}, React.createElement(IconButton, {'aria-label': 'delete', onClick: () => {
+                  setOpened(false);
+                  if(this.onDelete!==null) {
+                    this.onDelete(this, option);
+                  } else {
+                    this.__proto__.views[this.dialogview].view.remove(option.id, option.title);
+                  }
+                }}, React.createElement(DeleteSharpIcon)));
+                labelstyle = {paddingRight: props.theme.spacing(7)};
+              }
+              if(dense) {
+                labelstyle.paddingTop = 0;
+                labelstyle.paddingBottom = 0;
+                labelstyle.margin = 0;
+              }
+              if(label instanceof Array) {
+                if(label.length == 3) {
+                  label = React.createElement(ListItemText, {style: labelstyle, primary: label[0], secondary: React.createElement(
+                    React.Fragment, {}, [
+                      React.createElement(Typography, {component: 'p', variant: 'body2', color: 'textPrimary'}, label[1]),
+                      label[2]
+                    ]
+                  )});
+                } else {
+                  label = React.createElement(ListItemText, {style: labelstyle, primary: label[0], secondary: label[1]});
+                }
+              } else {
+                label = React.createElement(ListItemText, {style: labelstyle, primary: label});
+              }
+              result.push(React.createElement(dense?ListItem:MenuItem, {
+                key: this.getKey('item', items[i].id),
+                dense: dense,
+                value: option.id,
+                alignItems: 'flex-start',
+                ContainerProps: dense?{
+                  style: {
+                    padding: 0
+                  },
+                }:{},
+                style: dense?{
+                  padding: 0
+                }:{},
+              }, [avatar, label, action]));
+                // result.push(React.createElement(MenuItem, {key: this.getKey('item', items[i].id), value: items[i].id}, items[i].title));
+            } else {
+              result.push(React.createElement(ListSubheader, {key: this.getKey('subheader', items[i].id)}, items[i].title));
+              result = result.concat(processitems(items[i].value), dense);
+            }
+          }
+          return result;
+        }
+        let items = processitems(this.options, false);
+        this.select = React.createElement(Select, {
+          key: this.getKey('select'), 
+          color: this.color,
+          value: this.value,
+          open: opened,
+          renderValue: (value) => {
+            if(value instanceof Array) {
+              let rendervalue = [];
+              for(let i in value) {
+                let option = value[i];
+                let entry = (typeof option == 'object')?(this.options[this.options.indexOfId(option.id)]):(this.options[this.options.indexOfId(option)]);
+                let label = isSet(entry)?(this.onChipText?(this.onChipText(this, option, entry)):entry.title):option;
+                let avatar = null;
+                if(isSet(entry)&&isSet(entry.avatar)) {
+                  avatar = React.createElement(Avatar, {src: entry.avatar});
+                } else if(isSet(entry)&&isSet(entry.icon)) {
+                  if(isSet(window[entry.icon])) {
+                    avatar = React.createElement(Avatar, {}, React.createElement(window[entry.icon]));
+                  }
+                }
+                let chiptext = label;
+                if(label instanceof Array) {
+                  chiptext = label[0];
+                  label = React.createElement(React.Fragment, {}, [
+                    React.createElement(Typography, {className: classes.masterLabel, component: 'span'}, label[0]),
+                    React.createElement(Typography, {className: classes.subLabel, component: 'span', variant: 'subtitle2'}, label[1]),
+                  ]);
+                }
+                let deleteicon = React.createElement(this.removeChip, {theme: props.theme, option: option, entry: entry});
+                rendervalue.push(React.createElement(this.createSimpleHint, {key: this.getKey('hint'), theme: props.theme, hint: chiptext}, React.createElement(Chip, {
+                  variant: "filled",
+                  label: label,
+                  avatar: avatar,
+                  size: 'small',
+                  deleteIcon: deleteicon,
+                }))); 
+              }
+              return React.createElement(React.Fragment, {}, rendervalue);
+            } else {
+              let index = this.options.indexOfId(value);
+              if(index!=-1) {
+                return processitems([this.options[index]], true);
+              }
+              return null;
+            }
+          },
+          onOpen: (e) => {
+            if(e.target==e.currentTarget || (e.target.nodeName == 'SPAN')) {
+              setOpened(true);
+            }
+            var evt = new MouseEvent("click", e.nativeEvent);
+            e.target.dispatchEvent(evt);
+          },
+          onClose: (e) => {
+            setOpened(false);
+          },
+          onChange: (e) => {this.value = e.target.value; if(this.onChange) this.onChange(this, props); setUpdated(!updated);},
+          multiple: this.multiple,
+          disabled: this.disabled,
+        }, items);
+        return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(FormControl, {className: ((this.parent instanceof widgets.section) && (this.parent.itemsalign==null))?classes.controlinline:classes.control, style: {flexGrow: flexGrow, width: isSet(props.width)?props.width:null}, fullWidth: ((this.parent instanceof baseWidget) && (this.parent.itemsalign!==null))}, [this.label, this.select, this.hint]));
+      } else {
+        let processitems = (items, group) => {
+          let result = [];
+          for(let i in items) {
+            if(!isSet(items[i].value)) {
+              result.push(_extends(items[i], {group: isSet(group)?group.id:null, groupTitle: isSet(group)?group.title:''}));
+            } else {
+              result = result.concat(processitems(items[i].value, items[i]));
+            }
+          }
+          return result;
+        }
+        let items = processitems(this.options, null);
+        const filterOptions = (options, params) => {
+          let filtered = [];
+          let stringoptions = null;
+          for(let i in options) {
+            if(filtered.length>=50) break;
+            if(this.onCompareOptions) {
+              if(this.onCompareOptions(this, false, options, params)) filtered.push(options[i]);
+            } else {
+              if(typeof options[i] == 'string') {
+                stringoptions = true;
+                if(options[i].toLowerCase().indexOf(params.inputValue)!=-1) {
+                  filtered.push(options[i]);
+                }
+              } else {
+                stringoptions = false;
+                if((options[i].id.toLowerCase().indexOf(params.inputValue)!=-1)||(options[i].title.toLowerCase().indexOf(params.inputValue)!=-1)) {
+                  filtered.push(options[i]);
+                }
+              }
+            }
+          }
+
+          // Suggest the creation of a new value
+          if((this.dialogview||this.onAppend)&&params.inputValue !== '') {
+            let exists = false;
+            if(this.onCompareOptions) {
+              if(this.onCompareOptions(this, true, options, params)) exists = true;
+            } else {
+              if(stringoptions) {
+                if(options[i].toLowerCase()==params.inputValue.toLowerCase()) {
+                  exists = true;
+                }
+              } else {
+                for(let i in options) {
+                  if((options[i].id.toLowerCase()==params.inputValue.toLowerCase())||(options[i].id.toLowerCase()==params.inputValue.toLowerCase())) {
+                    exists = true;
+                    break;
+                  }
+                }
+              }
+            }
+            if(!exists) {
+              filtered.push({
+                inputValue: params.inputValue,
+                id: null,
+                title: _('Добавить "{0}"').format(params.inputValue),
+                input: params.inputValue,
+                readonly: true,
+              });
+            }
+          }
+
+          return filtered;        
+        }
+        this.select = React.createElement(Autocomplete, {
+          key: this.getKey('select'), 
+          color: this.color,
+          id: this.getID(),
+          value: this.value,
+          onChange: async (e, v) => {
+            if(this.multiple) {
+              if(this.onSelect) {
+                let newvalues = v.filter((n) => {
+                  return this.value.indexOf(n) === -1;
+                });
+                let oldvalues = this.value.filter((n) => {
+                  return v.indexOf(n) === -1;
+                });
+                for(let i in newvalues) {
+                  if(newvalues[i].id===null) {
+                    if(this.onAppend) {
+                      this.onAppend(this, newvalues[i]);
+                    } else if(this.dialogview!==null) {
+                      this.__proto__.views[this.dialogview].view.add();
+                      this.__proto__.views[this.dialogview].show();
+                    }
+                  } else {
+                    let entry = await this.onSelect(this, newvalues[i], 'add');
+                    if(entry === true) {
+                      this.value.push(newvalues[i].id);
+                    } else if((typeof entry == 'object')&&isSet(entry.id)) {
+                      this.value.push(entry);
+                    }
+                  }
+                }
+                for(let i in oldvalues) {
+                  let entry = await this.onSelect(this, oldvalues[i], 'remove');
+                  if(entry === true) {
+                    this.value.splice(this.value.indexOf(oldvalues[i]),1);
+                  } else if((typeof entry == 'object')&&isSet(entry.id)) {
+                    this.value.splice(this.value.indexOfId(entry.id),1);
+                  }
+                }
+              } else {
+                let newvalues = v.filter((n) => {
+                  return this.value.indexOf(n) === -1;
+                });
+                let oldvalues = this.value.filter((n) => {
+                  return v.indexOf(n) === -1;
+                });
+                for(let i in newvalues) {
+                  if((newvalues[i]==null)||((typeof newvalues[i].id == 'object')&&(newvalues[i].id===null))) {
+                    if(this.onAppend) {
+                      this.onAppend(this, newvalues[i]);
+                    } else if(this.dialogview!==null) {
+                      this.__proto__.views[this.dialogview].view.add();
+                      this.__proto__.views[this.dialogview].view.setValue({title: newvalues[i].input});
+                      this.__proto__.views[this.dialogview].show();
+                    }
+                  } else {
+                    if(isSet(newvalues[i].id)) {
+                      this.value.push(newvalues[i].id);
+                    } else {
+                      this.value.push(newvalues[i]);
+                    }
+                  }
+                }
+                for(let i in oldvalues) {
+                  this.value.splice(this.value.indexOf(oldvalues[i]),1);
+                }
+              }
+            } else {
+              if((v!==null)&&(typeof v == 'object')&&(v.id == null)) {
+                if(this.onAppend) {
+                  this.onAppend(this, newvalues[i]);
+                } else if(this.dialogview!==null) {
+                  this.__proto__.views[this.dialogview].view.add();
+                  this.__proto__.views[this.dialogview].view.setValue({title: v.input});
+                  this.__proto__.views[this.dialogview].show();
+                }
+                return;
+              }
+              this.value = isSet(v)?v.id:null;
+            }
+            if(this.onChange) this.onChange(this, props);
+            setUpdated(!updated);
+          },
+          multiple: this.multiple,
+          disabled: this.disabled,
+          autoComplete: true,
+          autoHighlight: true,
+          clearText: _('Сбросить'),
+          closeText: _('Закрыть'),
+          loadingText: _('Загрузка...'),
+          noOptionsText: _('Список пуст'),
+          openText: _('Открыть'),
+          options: items,
+          openOnFocus: true,
+          placeholder: this.placeholder,
+          filterOptions: filterOptions,
+          filterSelectedOptions: this.multiple,
+          freeSolo: false,
+          classes: {
+            paper: fullScreen?classes.fullscreenPaper:null,
+            listbox: fullScreen?classes.fullscreenList:null,
+          },
+          renderTags: (value, getTagProps) => {
+            return value.map((option, index) => {
+              let entry = (typeof option == 'object')?(items[items.indexOfId(option.id)]):(items[items.indexOfId(option)]);
+              let label = entry?(this.onChipText?(this.onChipText(this, option, entry)):entry.title):((typeof option == 'object')?option.id:option);
+              let tagprops = getTagProps(index);
+              let avatar = null;
+              if(isSet(entry)&&isSet(entry.avatar)) {
+                avatar = React.createElement(Avatar, {src: entry.avatar});
+              } else if(isSet(entry)&&isSet(entry.icon)) {
+                if(isSet(window[entry.icon])) {
+                  avatar = React.createElement(Avatar, {}, React.createElement(window[entry.icon]));
+                }
+              }
+              let deleteicon = null;
+              let chiptext = label;
+              if(label instanceof Array) {
+                chiptext = label[0];
+                label = React.createElement(React.Fragment, {}, [
+                  React.createElement(Typography, {className: classes.masterLabel, component: 'span'}, label[0]),
+                  React.createElement(Typography, {className: classes.subLabel, component: 'span', variant: 'subtitle2'}, label[1]),
+                ]);
+              }
+              deleteicon = React.createElement(this.removeChip, {theme: props.theme, option: option, entry: entry});
+              return React.createElement(this.createSimpleHint, {key: this.getKey('hint'), theme: props.theme, hint: chiptext}, React.createElement(Chip, _extends(tagprops, {
+                variant: "filled",
+                label: label,
+                avatar: avatar,
+                size: 'large',
+                deleteIcon: deleteicon,
+              }))); 
+            });
+          },
+          PopperComponent: popperWidth,
+          groupBy: (entry) => entry.groupTitle,
+          renderOption: (params, option) => {
+            if(this.onOptionVisible) {
+              if(!this.onOptionVisible(this, option)) return null;
+            } else {
+              if(this.multiple) {
+                if(this.value.length>0) {
+                  if(typeof this.value[0] == 'string') {
+                    if(this.value.indexOf(option.id)!==-1) return null;
+                  } else {
+                    if(this.value.indexOfId(option.id)!==-1) return null;
+                  }
+                }
+              } else {
+                if(this.value == option.id) return null;
+              }
+            }
+            let label = this.onOptionText?(this.onOptionText(this, option, option)):option.title;
+            let avatar = null;
+            let action = null;
+            let labelstyle = null;
+            
+            if(isSet(option.avatar)) {
+              avatar = React.createElement(ListItemAvatar, {}, React.createElement(Avatar, {src: option.avatar}));
+            } else if(isSet(option.icon)) {
+              if(isSet(window[option.icon])) {
+                avatar = React.createElement(ListItemAvatar, {}, React.createElement(Avatar, {}, React.createElement(window[option.icon])));
+              }
+            }
+            if(!(((this.dialogview==null)&&(this.onEdit==null))||(isSet(option.readonly)&&(option.readonly)))) {
+              action = React.createElement(ListItemSecondaryAction, {}, React.createElement(IconButton, {'aria-label': 'edit', onClick: () => {
+                if(this.onEdit!==null) {
+                  this.onEdit(this, option, option);
+                } else {
+                  this.__proto__.views[this.dialogview].view.load(option.id);
+                  this.__proto__.views[this.dialogview].show();
+                }
+              }}, React.createElement(EditSharpIcon)));
+              labelstyle = {paddingRight: props.theme.spacing(7)};
+            }
+            if(!((this.onDelete==null)||(isSet(option.readonly)&&(option.readonly)))) {
+              action = React.createElement(ListItemSecondaryAction, {}, React.createElement(IconButton, {'aria-label': 'delete', onClick: () => {
+                if(this.onDelete!==null) {
+                  this.onDelete(this, option);
+                } else {
+                  this.__proto__.views[this.dialogview].view.remove(option.id, option.title);
+                }
+              }}, React.createElement(DeleteSharpIcon)));
+              labelstyle = {paddingRight: props.theme.spacing(7)};
+            }
+            if(label instanceof Array) {
+              if(label.length == 3) {
+                label = React.createElement(ListItemText, {style: labelstyle, primary: label[0], secondary: React.createElement(
+                  React.Fragment, {}, [
+                    React.createElement(Typography, {component: 'p', variant: 'body2', color: 'textPrimary'}, label[1]),
+                    label[2]
+                  ]
+                )});
+              } else {
+                label = React.createElement(ListItemText, {style: labelstyle, primary: label[0], secondary: label[1]});
+              }
+            } else {
+              label = React.createElement(ListItemText, {style: labelstyle, primary: label});
+            }
+            return React.createElement(MenuItem, _extends(params, {value: option.id, alignItems: 'flex-start'}), [avatar, label, action]);
+          },
+          ListboxComponent: this.minidialog.hidden?null:embeddedForm,
+          getOptionLabel: (entry) => { 
+            if(typeof entry !== 'object') {
+              let index = items.indexOfId(entry);
+              if(index != -1) return items[index].title;
+              return entry;
+            }
+            return entry.title;
+          },
+          getOptionDisabled: (entry) => (isSet(entry.disabled)?entry.disabled:false),
+          renderInput: (params) => {
+            return React.createElement(TextField, _extends(params, {
+              label: this.labeltext,
+              className: ((this.parent instanceof widgets.section) && (this.parent.itemsalign==null))?classes.controlinline:classes.control,
+              style: {flexGrow: flexGrow, width: isSet(props.width)?props.width:null},
+              fullWidth: ((this.parent instanceof baseWidget) && (this.parent.itemsalign!==null)),
+              variant: this.mode,
+            }));
+          }
+        });
+        return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, this.select);
+      }
+    }
   }
+
+  removeChip(props) {
+    let baseprops = {};
+    if(isSet(props.theme)) baseprops.theme = props.theme;
+    if(isSet(props.className)) baseprops.className = props.className;
+    let cancel = React.createElement(CancelIcon, _extends({onClick: () => {
+      if(this.onDelete) {
+        this.onDelete(this, props.option, props.entry);
+      } else {
+        this.value.splice(this.value.indexOf(props.option), 1);
+      }
+      this.setUpdated(!this.updated);
+    }}, baseprops));
+    if(((this.dialogview==null)&&(this.onEdit==null))||(isSet(props.entry)&&isSet(props.entry.readonly)&&(props.entry.readonly))) return cancel;
+    return React.createElement(React.Fragment, {}, [
+      React.createElement(EditSharpIcon, _extends({onClick: () => {
+        if(this.onEdit!==null) {
+          this.onEdit(this, props.option, props.entry);
+        } else {
+          this.__proto__.views[this.dialogview].view.load(props.entry.id);
+          this.__proto__.views[this.dialogview].show();
+        }
+      }}, baseprops)),
+      cancel,
+    ]);
+  }
+
   setValue(avalue) {
+    if((!isSet(avalue)) || (avalue == null)) avalue = {};
     if(typeof avalue == 'string') {
       if(avalue.trim()=='') avalue={};
-      else avalue = {value: [{id: avalue, text: avalue, checked: true}]};
+      else avalue = {value: avalue};
+    } else if(typeof avalue == 'number') {
+      avalue = {value: avalue.toString()};
     } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
       avalue = {value: avalue};
     }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='select-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.search != 'undefined') {
-      this.searchmode=avalue.search;
+    if(isSet(avalue.minlines)) {
+      this.minlines = avalue.minlines;
     }
-    if(typeof avalue.clean== 'undefined') {
-      avalue.clean=false;
-    }
-    if((this.searchmode==true)||((this.searchmode==null)&&(typeof avalue.value != 'undefined')&&(avalue.value.length>10))) {
-      this.search=true;
-      $(this.input).select2({theme: "bootstrap", minimumInputLength: 1, ajax: {
-            transport: function(params, success, failure) {
-              // fitering if params.data.q available
-              var items = [];
-              if (params.data && params.data.q) {
-                items = this.sender.options.filter(function(item) {
-                    var t1 = new RegExp(params.data.q,'i').test(item.text);
-                    var t2 = new RegExp(params.data.q,'i').test(item.id);
-                    return t1 || t2;
-                });
-              }
-              var promise = new Promise(function(resolve, reject) {
-                resolve({results: items});
-              });
-              promise.then(success);
-              promise.catch(failure);
-            },
-            sender: this
-          },
-          allowClear: true,
-          placeholder: 'По умолчанию',
-          dropdownAutoWidth: true,
-        });
-    }
-    if(typeof avalue.value != 'undefined' && avalue.value) {
-      var oldvalue=(!avalue.clean)?this.input.value:null;
-      for(var i=0; i<avalue.value.length; i++) {
-        if(typeof avalue.value[i] == 'string') {
-          if(avalue.value.length==1) avalue.newvalue=avalue.value[i];
-          avalue.value[i] = {id: avalue.value[i], text: avalue.value[i]};
-        } else {
-          if((typeof avalue.value[i].checked != 'undefined') && avalue.value[i].checked) avalue.newvalue=avalue.value[i].id;
-        }
+    if(isSet(avalue.options)) {
+      this.options = avalue.options;
+      if(!this.hiddenreal) {
+        this.hidden = (this.options.length<this.minlines)&&!(isSet(this.options[0])&&isSet(this.options[0].value));
       }
-      if(avalue.clean) {
-        this.input.textContent = '';
-        this.options=avalue.value;
+    }
+    if(isSet(avalue.multiple)) {
+      if(avalue.multiple) {
+        this.multiple = true;
+        if(!(this.value instanceof Array)) {
+          this.value = [this.value];
+        }
       } else {
-        for(var i=0; i<avalue.value.length; i++) {
-          if(findById(this.options, avalue.value[i].id)==-1) {
-            this.options.push({id: avalue.value[i].id, text: avalue.value[i].text});
+        if(this.value instanceof Array) {
+          this.value = this.value.slice(0,1);
+        }
+        this.multiple = false;
+      }
+    }
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
+    }
+    if(isSet(avalue.value)) {
+      if(this.multiple) {
+        if(!(avalue.value instanceof Array)) {
+          if(!(avalue.value instanceof Object)) {
+            this.value = [avalue.value];
+          } else {
+            this.value = [];
+            for(let i in avalue.value) {
+              if(avalue.value[i]) this.value.push(i);
+            }
+          }
+        } else {
+          this.value = avalue.value;
+        }
+      } else {
+        if(avalue.value instanceof Array) {
+          this.value = avalue.value.slice(0,1);
+        } else {
+          if(!(avalue.value instanceof Object)) {
+            this.value = avalue.value;
           }
         }
       }
-      if(!this.search) {
-        for(var i=0; i<avalue.value.length; i++) {
-          if(this.input.querySelector('option[value="'+avalue.value[i].id+'"]')==null) {
-            var option = document.createElement('option');
-            option.innerText=avalue.value[i].text;
-            option.value=avalue.value[i].id;
-            this.input.add(option);
+      
+    }
+    if(typeof avalue.icon == 'string') {
+      this.icon = avalue.icon;
+    }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
+    }
+    if(typeof avalue.placeholder == 'string') {
+      this.placeholder = avalue.placeholder;
+    }
+    if(typeof avalue.mode == 'string') {
+      if(avalue.mode == 'outlined') {
+        this.mode = 'outlined';
+      } else 
+      if(avalue.mode == 'filled') {
+        this.mode = 'filled';
+      } else this.mode = 'standard';
+    }
+    if(typeof avalue.view == 'string') {
+      this.dialogview = avalue.view;
+      if(!isSet(this.__proto__.views[this.dialogview])) {
+        this.__proto__.views[this.dialogview] = new widgets.dialog(dialogcontent);
+        require(this.dialogview, this.__proto__.views[this.dialogview]).then(async () => {
+          this.__proto__.views[this.dialogview].view.onUpdate = async (sender, action, data) => {
+            this.options = await sender.getItems();
+            if(this.multiple) {
+              if(action=='remove') {
+                let index = this.value.indexOf(data.old_id);
+                if(index!==-1) this.value.splice(index, 1);
+              } else {
+                if(this.value.indexOf(data.id)===-1) this.value.push(data.id);
+              }
+            } else {
+              if(action=='remove') {
+                this.value = this.defaultvalue;
+              } else {
+                this.value = data.id;
+              }
+            }
+            this.redraw();
           }
-        }
-      }
-      if(typeof avalue.newvalue == 'undefined') avalue.newvalue=oldvalue;
-    }
-    if((typeof avalue.newvalue != 'undefined')&&(avalue.newvalue)) {
-      this.input.value=avalue.newvalue;
-      if(this.search) {
-        if(!this.input.value) {
-          var j=findById(this.options, avalue.newvalue);
-          var option = document.createElement('option');
-          option.innerText=this.options[j].text;
-          option.value=this.options[j].id;
-          this.input.add(option);
-          this.input.value=avalue.newvalue;
-        }
-        $(this.input).trigger('change');
+          if(!isSet(avalue.options)) {
+            this.options = await this.__proto__.views[this.dialogview].view.getItems();
+            this.redraw();
+          }
+        });
       }
     }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
+    if(typeof avalue.dialog == 'string') {
+      require(avalue.dialog, this.minidialog);
+      this.minidialog.hide();
     }
+    if(isSet(avalue.required)) {
+      if(avalue.required) {
+        this.required = true;
+      } else {
+        this.required = false;
+      }
+    }
+    if(isSet(avalue.readonly)) {
+      if(avalue.readonly) {
+        this.readonly = true;
+      } else {
+        this.readonly = false;
+      }
+    }
+    if(isSet(avalue.error)) {
+      if(avalue.error) {
+        this.error = true;
+      } else {
+        this.error = false;
+      }
+    }
+    this.redraw();
     return true;
   }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
+
   getValue() {
-    return this.input.value;
+    if(this.value=='') return null;
+    return this.value;
   }
+
+  show() {
+    this.hiddenreal = false;
+    this.hidden = (this.options.length<this.minlines)&&!(isSet(this.options[0])&&isSet(this.options[0].value));
+    this.render();
+  }
+
+  hide() {
+    this.hiddenreal = true;
+    this.hidden = true;
+    this.render();
+  }
+
 }
 
 widgets.list=class listWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
-    this.columns=1;
-    this.disabled=false;
-    this.checkbox=false;
-    this.sorted=false;
-    this.hasedit=false;
-    this.hasremove=false;
-    this.onEdit=null;
-    this.onRemove=null;
-    this.onChange=null;
-    this.onControlAction=null;
-    this.customcontrols=[];
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) {
-      this.label.className = 'col-12 form-label';
-      this.node.appendChild(this.label);
-    }
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.className='input-group col-12';
-    this.input = document.createElement('ul');
-    this.input.className='list-group col-12';
-    this.input.widget=this;
-
-    this.sortlist = new Sortable(this.input, {animation: 150, touchStartThreshold: 10, preventOnFilter: false, filter: function(e) {
-      if(this.el.widget.sorted) {
-        if(this.el.widget.checkbox) {
-          var item=e.target;
-          while(item.tagName!='LI') {
-            item=item.parentNode;
-          }
-          return !item.querySelector('label > input').checked;
-        } else {
-          return false;
-        }
-      } else {
-        return false;
-      }
-    }, draggable: 'li', onMove: function(e) {
-      var result=false;
-      var widget=this.el.widget;
-      if(widget.sorted) {
-        if(widget.checkbox) {
-          var item=e.related;
-          while(item.tagName!='LI') {
-            item=item.parentNode;
-          }
-          result=item.querySelector('label > input').checked;
-        } else {
-          result=true;
-        }
-      } else {
-        result=true;
-      }
-      return result;
-    } });
-    $(this.input).on('end', function() {
-      var widget=this.widget;
-      if(widget.onChange) setTimeout(function() {widget.onChange(widget)}, 100);
-    });
-    this.inputdiv.appendChild(this.input);
-    if(typeof data != 'undefined') this.setValue(data);
-    this.node.appendChild(this.inputdiv);
-    this.setParent(parent);
-  }
-  inputClick(ev) {
-    if(ev.target.widget.sorted) {
-      var dragDstEl = ev.target;
-      while(dragDstEl.parentNode.tagName!='UL')
-        dragDstEl = dragDstEl.parentNode;
-      var dragSrcEl = dragDstEl;
-      if(ev.target.checked) {
-        do {
-          if(dragDstEl.previousSibling) {
-            dragDstEl = dragDstEl.previousSibling;
-          } else {
-            $(dragDstEl).before(dragSrcEl);
-            return true;
-          }
-        } while(!dragDstEl.querySelector('label > input').checked);
-        $(dragDstEl).after(dragSrcEl);
-      } else {
-        do {
-          if(dragDstEl.nextSibling) {
-            dragDstEl = dragDstEl.nextSibling;
-          } else {
-            $(dragDstEl).after(dragSrcEl);
-            return true;
-          }
-        } while(dragDstEl.querySelector('label > input').checked);
-          $(dragDstEl).before(dragSrcEl);
-      }
-    }
-    return true;
-  }
-  setValue(avalue) {
-    if(typeof avalue.checkbox != 'undefined') {
-      this.checkbox=avalue.checkbox;
-    }
-    if(typeof avalue.remove != 'undefined') {
-      this.hasremove=avalue.remove;
-    }
-    if(typeof avalue.edit != 'undefined') {
-      this.hasedit=avalue.edit;
-    }
-    if(typeof avalue.columns != 'undefined') {
-      this.columns=avalue.columns;
-    }
-    if(this.columns<=1) {
-      this.input.style.flexDirection='column';
-      this.input.style.flexWrap='nowrap';
-      this.input.style.display='inline-block';
-    } else {
-      this.input.style.flexDirection='row';
-      this.input.style.flexWrap='wrap';
-      this.input.style.display='inline-flex';
-    }
-    if(typeof avalue.controls != 'undefined') {
-      this.customcontrols=[];
-      for(var i=0; i<avalue.controls.length; i++) {
-        if((typeof avalue.controls[i].class != 'undefined')&&(typeof avalue.controls[i].id != 'undefined')) {
-          this.customcontrols.push(avalue.controls[i]);
-        }
-      }
-    }
-    if(typeof avalue == 'string') {
-      if(this.checkbox) {
-        avalue = {value: [{id: avalue, text: avalue, checked: true}]};
-      } else {
-        avalue = {value: [{id: avalue, text: avalue}]};
-      }
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if((typeof avalue.value == 'object') && (avalue.value instanceof Array)) {
-      var values=[];
-      for(var i=0; i<avalue.value.length; i++) {
-        if(typeof avalue.value[i] == 'string') {
-          if(this.checkbox) {
-            values.push({id: avalue.value[i], text: avalue.value[i], checked: true});
-          } else {
-            values.push({id: avalue.value[i], text: avalue.value[i]});
-          }
-        } else {
-          values.push(avalue.value[i]);
-        }
-      }
-      avalue.value=values;
-    }
-    if(typeof avalue.sorted!= 'undefined') {
-      this.sorted=(avalue.sorted==true);
-    }
-    if(typeof avalue.clean== 'undefined') {
-      avalue.clean=false;
-    }
-    if(typeof avalue.uncheck== 'undefined') {
-      avalue.uncheck=false;
-    }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='list-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if((typeof avalue.value != 'undefined') && (avalue.value)) {
-      var addnew=avalue.clean;
-      if(this.checkbox&&avalue.uncheck) {
-        var cb=this.input.querySelectorAll('li > label > input');
-        for(var i=0; i<cb.length; i++) {
-          cb[i].checked=false;
-        }
-      }
-      for(var i=0; i<avalue.value.length; i++) {
-        var cb=this.input.querySelector('[id=\''+avalue.value[i].id+'\'');
-        if(cb) {
-          if(this.checkbox) {
-            if(typeof avalue.value[i].checked != 'undefined') {
-              cb.checked=avalue.value[i].checked;
-              this.inputClick({target: cb});
-            }
-          }
-          if(typeof avalue.value[i].class != 'undefined') {
-            var classname=avalue.value[i].class.toLowerCase();
-            switch(classname) {
-              case 'primary':
-              case 'secondary':
-              case 'success':
-              case 'danger':
-              case 'warning':
-              case 'info':
-              case 'light':
-              case 'dark':
-              case 'link': {
-                cb.parentNode.parentNode.className='list-group-item';
-                if(!this.checkbox) cb.parentNode.parentNode.classList.add('small');
-                cb.parentNode.parentNode.classList.add('list-group-item-'+classname);
-                switch(this.columns) {
-                  case 2: {
-                    cb.parentNode.parentNode.classList.add('col-12');
-                    cb.parentNode.parentNode.classList.add('col-md-6');
-                  } break;
-                  case 3: {
-                    cb.parentNode.parentNode.classList.add('col-12');
-                    cb.parentNode.parentNode.classList.add('col-md-6');
-                    cb.parentNode.parentNode.classList.add('col-lg-4');
-                  } break;
-                  case 4: {
-                    cb.parentNode.parentNode.classList.add('col-12');
-                    cb.parentNode.parentNode.classList.add('col-md-6');
-                    cb.parentNode.parentNode.classList.add('col-lg-4');
-                    cb.parentNode.parentNode.classList.add('col-xl-3');
-                  } break;
-                  default: cb.parentNode.parentNode.classList.add('col-'+(12/this.columns));
-                }
-              } break;
-              case '': {
-                cb.parentNode.parentNode.className='list-group-item';
-                if(!this.checkbox) cb.parentNode.parentNode.classList.add('small');
-                switch(this.columns) {
-                  case 2: {
-                    cb.parentNode.parentNode.classList.add('col-12');
-                    cb.parentNode.parentNode.classList.add('col-md-6');
-                  } break;
-                  case 3: {
-                    cb.parentNode.parentNode.classList.add('col-12');
-                    cb.parentNode.parentNode.classList.add('col-md-6');
-                    cb.parentNode.parentNode.classList.add('col-lg-4');
-                  } break;
-                  case 4: {
-                    cb.parentNode.parentNode.classList.add('col-12');
-                    cb.parentNode.parentNode.classList.add('col-md-6');
-                    cb.parentNode.parentNode.classList.add('col-lg-4');
-                    cb.parentNode.parentNode.classList.add('col-xl-3');
-                  } break;
-                  default: cb.parentNode.parentNode.classList.add('col-'+(12/this.columns));
-                }
-              } break;
-            }
-          }
-          for(var j=0; i<this.customcontrols.length; i++) {
-            var obj = cb.parentNode.querySelector('[id=\''+this.customcontrols[j].id+'\'');
-            if(obj) {
-              var val=null;
-              if(typeof avalue.value[i][this.customcontrols[j].id] != 'undefined') val=avalue.value[i][this.customcontrols[j].id];
-              if(val) obj.widget.setValue(val);
-            }
-          }
-        } else {
-          addnew=true;
-        }
-      }
-      if(addnew) {
-        if(avalue.clean) this.input.textContent = '';
-        for(var i=0; i<avalue.value.length; i++) {
-          var option = document.createElement('li');
-          option.className='list-group-item';
-          if(typeof avalue.value[i].opacity) {
-            option.style.filter='opacity('+avalue.value[i].opacity+'%)';
-          }
-          option.style.lineHeight = '2.7rem';
-          option.draggable=true;
-          this.input.appendChild(option);
-          var cb = document.createElement('input');
-          if(this.checkbox) {
-            var li = document.createElement('label');
-            li.className='custom-control custom-checkbox col-12 d-inline-block';
-            cb.onchange=this.inputClick;
-            cb.widget=this;
-            cb.type='checkbox';
-            cb.className='custom-control-input';
-            cb.id=avalue.value[i].id;
-            cb.value=avalue.value[i].id;
-            if(typeof avalue.value[i].checked != 'undefined') {
-              cb.checked=avalue.value[i].checked;
-            }
-            li.appendChild(cb);
-            var span = document.createElement('span');
-            span.className='custom-control-label';
-            span.textContent = avalue.value[i].text;
-            li.appendChild(span);
-            option.appendChild(li);
-            this.inputClick({target: cb});
-          } else {
-            option.className='small list-group-item';
-            var li = document.createElement('label');
-            li.className='custom-control col-12 d-inline-block';
-            li.textContent=avalue.value[i].text;
-            option.appendChild(li);
-            cb.type='hidden';
-            cb.id=avalue.value[i].id;
-            cb.value=avalue.value[i].id;
-            li.appendChild(cb);
-          }
-          if(typeof avalue.value[i].subtext != 'undefined') {
-            var br = document.createElement('br');
-            li.appendChild(br);
-            var span = document.createElement('span');
-            span.className='small';
-            span.textContent = avalue.value[i].subtext;
-            li.appendChild(span);
-          }
-          li.style.paddingTop = '0rem';
-          li.style.paddingBottom = '0rem';
-          li.style.verticalAlign = 'middle';
-          li.style.lineHeight = '1.2rem';
-          li.style.overflow = 'hidden';
-          li.style.textOverflow = 'ellipsis';
-          li.style.whiteSpace = 'nowrap';
-          switch(this.columns) {
-            case 2: {
-              option.classList.add('col-12');
-              option.classList.add('col-md-6');
-            } break;
-            case 3: {
-              option.classList.add('col-12');
-              option.classList.add('col-md-6');
-              option.classList.add('col-lg-4');
-            } break;
-            case 4: {
-              option.classList.add('col-12');
-              option.classList.add('col-md-6');
-              option.classList.add('col-lg-4');
-              option.classList.add('col-xl-3');
-            } break;
-            default: option.classList.add('col-'+(12/this.columns));
-          }
-          if(typeof avalue.value[i].class != 'undefined') {
-            var classname=avalue.value[i].class.toLowerCase();
-            switch(classname) {
-              case 'primary':
-              case 'secondary':
-              case 'success':
-              case 'danger':
-              case 'warning':
-              case 'info':
-              case 'light':
-              case 'dark':
-              case 'link': {
-                option.classList.add('list-group-item-'+classname);
-              } break;
-            }
-          }
-          var rightbox = document.createElement('span');
-          rightbox.className='right list-group d-inline-block';
-          option.appendChild(rightbox);
-          if(this.hasremove) {
-            var removebtn = document.createElement('button');
-            removebtn.className='btn btn-danger';
-            removebtn.style.float='right';
-            removebtn.style.margin='0.2rem';
-            removebtn.style['margin-left']='0rem';
-            removebtn.style['margin-right']='0.35rem';
-            removebtn.style.width='2.3rem';
-            var removebtnicon=document.createElement('span');
-            removebtnicon.className='d-inline-block oi oi-trash';
-            removebtn.appendChild(removebtnicon);
-            removebtn.onclick=this.removeButton;
-            removebtn.widget=this;
-            rightbox.appendChild(removebtn);
-          }
-          if(this.hasedit) {
-            var editbtn = document.createElement('button');
-            editbtn.className='btn btn-info';
-            editbtn.style.float='right';
-            editbtn.style.margin='0.2rem';
-            editbtn.style['margin-left']='0rem';
-            editbtn.style['margin-right']='0.35rem';
-            editbtn.style.width='2.3rem';
-            var editbtnicon=document.createElement('span');
-            editbtnicon.className='d-inline-block oi oi-pencil';
-            editbtn.appendChild(editbtnicon);
-            editbtn.onclick=this.editButton;
-            editbtn.widget=this;
-            rightbox.appendChild(editbtn);
-          }
-          for(var j=0; j<this.customcontrols.length; j++) {
-            if(typeof widgets[this.customcontrols[j].class] != 'undefined') {
-              var val={};
-              var label=null;
-              var desc=null;
-              if(typeof this.customcontrols[j].initval != 'undefined') val=this.customcontrols[j].initval;
-              if(typeof this.customcontrols[j].label != 'undefined') label=this.customcontrols[j].label;
-              if(typeof this.customcontrols[j].desc != 'undefined') desc=this.customcontrols[j].desc;
-              val.id=cb.id+'_'+this.customcontrols[j].id;
-              var obj = new widgets[this.customcontrols[j].class](rightbox, val, label, desc);
-              if(typeof avalue.value[i][this.customcontrols[j].id] != 'undefined') {
-                if(typeof avalue.value[i][this.customcontrols[j].id] != 'object') avalue.value[i][this.customcontrols[j].id]={value: avalue.value[i][this.customcontrols[j].id]};
-                val=avalue.value[i][this.customcontrols[j].id];
-                obj.setValue(val);
-              }
-              obj.node.classList.add('d-inline-block');
-              obj.node.style.lineHeight = '2.0rem';
-              obj.node.style.float='right';
-              obj.node.style.margin='0.2rem';
-              obj.node.style['margin-left']='0rem';
-              obj.node.style['margin-right']='0.35rem';
-              if(typeof obj.onChange!='undefined') obj.onChange=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'change')};
-              if(typeof obj.onClick!='undefined') obj.onClick=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'click')};
-              if(typeof obj.onRemove!='undefined') obj.onRemove=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'remove')};
-              if(typeof obj.onAdd!='undefined') obj.onAdd=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'add')};
-            }
-          }
-          if(typeof avalue.value[i].badge != 'undefined') {
-            var span = document.createElement('span');
-            span.className="badge badge-pill right mr-2 mt-2";
-            if(typeof avalue.value[i].badgeclass != 'undefined') {
-              span.classList.add('badge-'+avalue.value[i].badgeclass);
-            } else {
-              span.classList.add('badge-secondary');
-            }
-            span.textContent=avalue.value[i].badge;
-            rightbox.appendChild(span);
-          }
-        }
-        if(this.disabled) this.disable();
-      }
-      var w = this;
-      setTimeout(function() { w.resize() }, 100);
-    }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-    }
-    return true;
-  }
-  removeButton(sender) {
-    var result = true;
-    var listitem = sender.target.parentNode.parentNode;
-    var id = listitem.querySelector('label > input').value;
-    if(sender.target.widget.onRemove) result=sender.target.widget.onRemove(sender.target.widget, {id: id, text: listitem.textContent});
-    if(result) return sender.target.widget.delete(id);
-    return false;
-  }
-  editButton(sender) {
-    var result = true;
-    var listitem = sender.target.parentNode.parentNode;
-    var id = listitem.querySelector('label > input').value;
-    if(sender.target.widget.onEdit) result=sender.target.widget.onEdit(sender.target.widget, {id: id, text: listitem.textContent});
-    return result;
-  }
-  controlAction(sender, action) {
-    var result = true;
-    var listitem = sender.node.parentNode.parentNode;
-    var id = listitem.querySelector('label > input').value;
-    if(listitem.parentNode.widget.onControlAction) result=listitem.parentNode.widget.onControlAction(listitem.parentNode.widget, {id: id, text: listitem.textContent, action: action, control: sender});
-    return result;
-  }
-  delete(id) {
-    var option=this.inputdiv.querySelector('li > label > input[value="'+id+'"]').parentNode.parentNode;
-    if(option) {
-      option.parentNode.removeChild(option);
-      return true;
-    }
-    return false;
-  }
-  resize() {
-    var result = true;
-    var inputs = this.input.querySelectorAll('li');
-    for(var i=0; i<inputs.length; i++) {
-      var label=inputs[i].querySelector('label');
-      var box=inputs[i].querySelector('.list-group');
-      var rects = box.offsetLeft;
-      label.style.width='calc( '+(rects-2)+'px - 1.5rem )';
-    }
-    return result;
-  }
-  disable() {
-    this.disabled=true;
-    var inputs = this.input.querySelectorAll('input');
-    for(var i=0; i<inputs.length; i++) {
-      inputs[i].disabled=true;
-    }
-    inputs = this.input.querySelectorAll('li');
-    for(var i=0; i<inputs.length; i++) {
-      inputs[i].classList.add('disabled');
-    }
-    return true;
-  }
-  disabled() {
-    var result = this.disabled;
-    var inputs = this.input.querySelectorAll('input');
-    for(var i=0; i<inputs.length; i++) {
-      result |= inputs[i].disabled;
-    }
-    return result;
-  }
-  enable() {
-    this.disabled=false;
-    var inputs = this.input.querySelectorAll('input');
-    for(var i=0; i<inputs.length; i++) {
-      inputs[i].disabled=false;
-    }
-    inputs = this.input.querySelectorAll('li');
-    for(var i=0; i<inputs.length; i++) {
-      inputs[i].classList.remove('disabled');
-    }
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
-  getValue() {
-    var result = [];
-    var elements = this.input.querySelectorAll('li > label > input');
-    for(var i=0; i<elements.length; i++) {
-      if(this.checkbox) {
-        if(elements[i].checked) result.push(elements[i].id);
-      } else {
-        result.push(elements[i].id);
-      }
-    }
-    return result;
-  }
-  getOptions() {
-    var result = [];
-    var elements = this.input.querySelectorAll('li > label > input');
-    for(var i=0; i<elements.length; i++) {
-      result.push({id: elements[i].id, text: elements[i].parentNode.textContent});
-    }
-    return result;
-  }
-}
-
-widgets.togglelist=class togglelistWidget extends baseWidget {
-  constructor(parent, data, label, hint) {
-    super(parent,data,label,hint);
-    this.sorted=false;
-    this.three=false;
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    this.onChange=null;
-    if(this.label) {
-      this.label.className = 'col-12 form-label';
-      this.node.appendChild(this.label);
-    }
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.className='input-group col-12';
-    this.input = document.createElement('ul');
-    this.input.className='list-group col-12';
-    this.input.widget=this;
-
-    this.sortlist = new Sortable(this.input, {animation: 150, touchStartThreshold: 10, preventOnFilter: false, filter: function(e) {
-      if(this.el.widget.sorted) {
-        var item=e.target;
-        while(item.tagName!='LI') {
-          item=item.parentNode;
-        }
-        return !item.querySelector('input').checked;
-      } else {
-        return false;
-      }
-    }, draggable: 'li', onMove: function(e) {
-      if(this.el.widget.sorted) {
-        var item=e.related;
-        while(item.tagName!='LI') {
-          item=item.parentNode;
-        }
-        return item.querySelector('input').checked;
-      } else {
-        return true;
-      }
-    } });
-    this.inputdiv.appendChild(this.input);
-    if(typeof data != 'undefined') this.setValue(data);
-    this.node.appendChild(this.inputdiv);
-    this.setParent(parent);
-  }
-  inputClick(ev) {
-    if(ev.target.sorted) {
-      var dragDstEl = ev.target;
-      while(dragDstEl.parentNode.tagName!='UL')
-        dragDstEl = dragDstEl.parentNode;
-      var dragSrcEl = dragDstEl;
-      if(ev.target.checked) {
-        do {
-          if(dragDstEl.previousSibling) {
-            dragDstEl = dragDstEl.previousSibling;
-          } else {
-            $(dragDstEl).before(dragSrcEl);
-            return true;
-          }
-        } while(!dragDstEl.querySelector('input').checked);
-        $(dragDstEl).after(dragSrcEl);
-      } else {
-        do {
-          if(dragDstEl.nextSibling) {
-            dragDstEl = dragDstEl.nextSibling;
-          } else {
-            $(dragDstEl).after(dragSrcEl);
-            return true;
-          }
-        } while(dragDstEl.querySelector('input').checked);
-          $(dragDstEl).before(dragSrcEl);
-      }
-    }
-    return true;
-  }
-  setValue(avalue) {
-    if(typeof avalue.checkbox != 'undefined') {
-      $(this.input).on('change', 'input', this.inputClick);
-    }
-    if(typeof avalue == 'string') {
-      avalue = {value: [{id: avalue, text: avalue, checked: true}]};
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.sorted!= 'undefined') {
-      this.sorted=(avalue.sorted==true);
-    }
-    if(typeof avalue.three!= 'undefined') {
-      this.three=(avalue.three==true);
-    }
-    if(typeof avalue.clean== 'undefined') {
-      avalue.clean=false;
-    }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='togglelist-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.value != 'undefined') {
-      var addnew=false;
-      for(var i=0; i<avalue.value.length; i++) {
-        var cb=this.input.querySelector('[id=\''+avalue.value[i].id+'\'');
-        if(cb) {
-          if(typeof avalue.value[i].checked != 'undefined') {
-            cb.checked=avalue.value[i].checked;
-            this.inputClick({target: cb});
-          }
-          if(typeof avalue.value[i].class != 'undefined') {
-            var classname=avalue.value[i].class.toLowerCase();
-            switch(classname) {
-              case 'primary':
-              case 'secondary':
-              case 'success':
-              case 'danger':
-              case 'warning':
-              case 'info':
-              case 'light':
-              case 'dark':
-              case 'link': {
-                cb.parentNode.parentNode.className='list-group-item';
-                if(!this.checkbox) cb.parentNode.parentNode.classList.add('small');
-                cb.parentNode.parentNode.classList.add('list-group-item-'+classname);
-              } break;
-            }
-          }
-        } else {
-          addnew=true;
-        }
-      }
-      if(addnew) {
-        if(avalue.clean||(avalue.value.length>1)) this.input.textContent = '';
-        for(var i=0; i<avalue.value.length; i++) {
-          var option = document.createElement('li');
-          option.className='list-group-item small pt-2 pb-2 pl-3 pr-3';
-          option.draggable=true;
-          this.input.appendChild(option);
-          option.textContent=avalue.value[i].text;
-          if(typeof avalue.value[i].checked == 'undefined') avalue.value[i].checked=false;
-          option.checkbox=new widgets.checkbox(option, {value: avalue.value[i].checked, id: avalue.value[i].id, three: this.three, toggle: true, large: this.three, right: true});
-          this.inputClick({target: option.checkbox.input});
-          option.checkbox.onChange=this.toggleChange;
-
-          if(typeof avalue.value[i].class != 'undefined') {
-            var classname=avalue.value[i].class.toLowerCase();
-            switch(classname) {
-              case 'primary':
-              case 'secondary':
-              case 'success':
-              case 'danger':
-              case 'warning':
-              case 'info':
-              case 'light':
-              case 'dark':
-              case 'link': {
-                option.classList.add('list-group-item-'+classname);
-              } break;
-            }
-          }
-        }
-      }
-    }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-    }
-    return true;
-  }
-  toggleChange(sender) {
-    var widget = sender.node.parentNode.parentNode.widget;
-    if(widget.onChange) widget.onChange(widget, {id: sender.getID(), value: sender.getValue()});
-  }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
-  getValue() {
-    var result = [];
-    var elements = this.input.querySelectorAll('input');
-    for(var i=0; i<elements.length; i++) {
-      result.push({id: elements[i].widget.getID(), value: elements[i].widget.getValue()});
-    }
-    return result;
-  }
-}
-
-widgets.tree=class treeWidget extends baseWidget {
-  constructor(parent, data, label, hint) {
-    super(parent,data,label,hint);
-    this.onUnselect = null;
-    this.onSelect = null;
-    this.onChange = null;
+    this.basestyle = {
+      control: {
+        margin: maintheme.spacing(1),
+        minWidth: 120,
+        overflowY: 'auto',
+      },      
+      pad: {
+        width: maintheme.spacing(2),
+        display: 'inline-flex',
+      },      
+      listSection: {
+        backgroundColor: 'inherit',
+      },
+      listHeader: {
+        backgroundColor: 'inherit',
+        padding: 0,
+      },
+      nested: {
+        paddingLeft: maintheme.spacing(4) + ' !important',
+      },
+      arrow: {
+        position: 'absolute',
+        right: 0,
+      },
+    };
+    this.defaultvalue = null;
+    this.expand = null;
+    this.value = null;
+    this.lines = 5;
     this.options = [];
-    this.searchmode=null;
-    this.search=false;
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) this.node.appendChild(this.label);
-    this.label.classList.remove('mb-md-0');
-    this.input = document.createElement('div');
-    this.input.className='col-12';
-    this.input.widget=this;
-    this.node.appendChild(this.input);
-    this.tree = $(this.input)
-                  .bind('select', this.treeSelect)
-                  .bind('unselect', this.treeUnselect)
-                  .bind('checkboxChange', this.treeChange)
-                  .tree({
-                    uiLibrary: 'bootstrap4',
-                    border: 'true',
-                    imageCssClassField: 'icon',
-                    textField: 'text',
-                    childrenField: 'value',
-                    primaryKey: 'id',
-                    cascadeCheck: false,
-                    checkboxes: ((typeof data.checkbox != 'undefined') && (data.checkbox))
-                });
-    this.tree.widget=this;
-    if(typeof data != 'undefined') this.setValue(data);
+    this.tree = false;
+    this.multiple = false;
+    this.checkbox = false;
+    this.switch = false;
+    this.avatars = false;
+    this.sortable = false; //TODO: Darg&Drop elements within groups
+    this.onEdit=null;
+    this.onDelete=null;
+    this.onChange=null;
+    this.onDropFiles=null;
+    this.renderLock();
+    if(isSet(data)) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  treeSelect(sender, item, id) {
-    var sender=sender.currentTarget.widget;
-    if(sender.onSelect) sender.onSelect(sender, id);
-  }
-  treeUnselect(sender, item, id) {
-    var sender=sender.currentTarget.widget;
-    if(sender.onUnselect) sender.onUnselect(sender, id);
-  }
-  treeChange(sender, item, record, state) {
-    var sender=sender.currentTarget.widget;
-    if(record.id.indexOf('#')==-1) {
-      sender.tree.unbind('checkboxChange');
-      var node = sender.tree.getNodeById(record.id);
-      var checkednode = node;
-      if(state=='checked') {
-        var parentid=node.parent().parent().data('id');
-        while(parentid) {
-          var allcheck=true;
-          var props=node.siblings().add(node).find('> div input[type=checkbox]');
-          for(var i=0; i<props.length; i++) {
-            allcheck&=props[i].checked;
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    const [updated, setUpdated] = React.useState(false);
+    let hassubitems = false;
+    let processitems = (items, issubmenu) => {
+      const addItem = (items, i, provided) => {
+        let subitems = [];
+        let itemicon = null;
+        let checkbox = null;
+        let checkboxfirst = (!this.switch) && !(this.avatars || this.onEdit || this.onDelete || (isSet(items[i].icon)));
+        let isActive = 0;
+        let canShow = false;
+        if(isSet(items[i].value)) {
+          if(!isSet(items[i].open)) items[i].open = false;
+          if(!isSet(items[i].id)) items[i].id = Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+          [subitems, isActive] = processitems(items[i].value, true);
+          if(this.multiple||this.checkbox) {
+            isActive = (this.value.indexOf(items[i].id)!==-1)?1:isActive;
           }
-          node = sender.tree.getNodeById(parentid);
-          parentid=node.parent().parent().data('id');
-          if(!allcheck) {
-            sender.tree.uncheck(node);
-            node.find('> div input[type=checkbox]').prop('indeterminate', true);
+          if(subitems.length) canShow = true;
+        } else {
+          if(!isSet(items[i].id)) items[i].id = items[i].link;
+          if(this.multiple||this.checkbox) {
+            isActive = (this.value.indexOf(items[i].id)!==-1)?1:0;
           } else {
-            sender.tree.check(node);
+            isActive = (items[i].id == this.value)?1:0;
           }
-        };
-        var child=sender.tree.getChildren(checkednode, true);
-        var checked=sender.tree.getCheckedNodes();
-        for(var i=0; i<child.length; i++) {
-          if(child[i].indexOf('#')==-1) {
-            if(checked.indexOf(child[i])==-1) sender.tree.check(sender.tree.getNodeById(child[i]));
-          }
+          canShow = true;
         }
-      } else {
-        var parentid=node.parent().parent().data('id');
-        while(parentid) {
-          var anycheck=false;
-          var props=node.siblings().add(node).find('> div input[type=checkbox]');
-          for(var i=0; i<props.length; i++) {
-            anycheck|=props[i].checked;
-          }
-          node = sender.tree.getNodeById(parentid);
-          parentid=node.parent().parent().data('id');
-          if(node.find('> div input[type=checkbox]').prop('checked')) {
-            sender.tree.uncheck(node);
-          }
-          node.find('> div input[type=checkbox]').prop('indeterminate', anycheck);
-        };
-        var child=sender.tree.getChildren(checkednode, true);
-        for(var i=0; i<child.length; i++) {
-          if(child[i].indexOf('#')==-1) sender.tree.uncheck(sender.tree.getNodeById(child[i]));
-        }
-      }
-      sender.tree.bind('checkboxChange', sender.treeChange);
-    }
-    if(sender.onChange) sender.onChange(sender, record, state);
-  }
-  setValue(avalue) {
-    if(avalue==null) avalue={};
-    if(typeof avalue == 'string') {
-      if(this.checkbox) {
-        avalue = {value: [{id: avalue, text: avalue, checked: true}]};
-      } else {
-        avalue = {value: [{id: avalue, text: avalue}]};
-      }
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.checkbox != 'undefined') {
-      this.checkbox=avalue.checkbox;
-    }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='tree-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.uncheck == 'undefined') {
-      avalue.uncheck=false;
-    }
-    if(typeof avalue.value != 'undefined') {
-      if(avalue.value==null) avalue.value=[];
-      for(var i=0; i<avalue.value.length; i++) {
-        if(typeof avalue.value[i] == 'string') {
+        if(canShow&&isActive) hasActive++;
+        if(canShow) {
           if(this.checkbox) {
-            avalue.value[i] = {id: avalue.value[i], text: avalue.value[i], checked: true};
+            if(this.switch) {
+              checkbox = React.createElement(Switch, {
+                key: this.getKey('checkbox'. items[i].id),
+                edge: 'end',
+                checked: isActive,
+                disabled: this.disabled,
+                onChange: (e) => {
+                  let index = this.value.indexof(items[i].id);
+                  if(index==-1) {
+                    this.value.push(items[i].id);
+                  } else {
+                    this.value.splice(index, 1);
+                  };
+                  if(this.onChange) this.onChange(this, items[i], this.value);
+                  setUpdated(!updated);
+                },
+                inputProps: {'aria-labelledby': items[i].id}
+              });
+            } else {
+              checkbox = React.createElement(Checkbox, {
+                key: this.getKey('checkbox', items[i].id),
+                edge: checkboxfirst?'start':'end',
+                checked: isActive==1,
+                indeterminate: isActive==2,
+                tabIndex: -1,
+                disabled: this.disabled,
+                disableRipple: true,
+                onChange: (e) => {
+                  let index = this.value.indexOf(items[i].id);
+                  if(index==-1) {
+                    this.value.push(items[i].id);
+                  } else {
+                    this.value.splice(index, 1);
+                  };
+                  if(this.onChange) this.onChange(this, items[i], this.value);
+                  setUpdated(!updated);
+                },
+                inputProps: {'aria-labelledby': items[i].id}
+              });
+            }
+            isActive = 0;
+          }
+          if(this.avatars) {
+            let icon = null;
+            let style = null;
+            if((isSet(items[i].color))) {
+              style = {
+                color: props.theme.palette.getContrastText(items[i].color),
+                backgroundColor: items[i].color,
+              };
+            }
+            if((isSet(items[i].image))) {
+              icon = React.createElement(Avatar, {alt: items[i].title, src: items[i].image});
+            } else if((!isSet(items[i].icon)) || (!isSet(window[items[i].icon]))) {
+              icon = React.createElement(Avatar, {style: style}, items[i].title.substr(0,1).toUpperCase());
+            } else {
+              icon = React.createElement(Avatar, {style: style}, React.createElement(window[items[i].icon]));
+            }
+            itemicon = React.createElement(ListItemAvatar, {key: this.getKey('itemicon', items[i].id)}, icon);
           } else {
-            avalue.value[i] = {id: avalue.value[i], text: avalue.value[i]};
+            let icon = null;
+            if((!isSet(items[i].icon)) || (!isSet(window[items[i].icon]))) {
+              if(checkbox&&checkboxfirst) {
+                icon = checkbox;
+              } else {
+                icon = React.createElement(createSvgIcon(
+                  React.createElement("text", {x: 0, y: 18, className: classes.icontext}, [items[i].title.substr(0,1).toUpperCase()])
+                , ('MainMenuItem'+items[i].title.substr(0,1).toUpperCase()) ));
+              }
+            } else {
+              icon = React.createElement(window[items[i].icon]);
+            }
+            itemicon = React.createElement(ListItemIcon, {key: this.getKey('itemicon', items[i].id)}, icon);
           }
-        }
-      }
-      var addnew=false;
-      for(var i=0; i<avalue.value.length; i++) {
-        var cb=this.tree.getNodeById(avalue.value[i].id);
-        if(!cb) {
-          addnew=true;
-        }
-      }
-      if(addnew) {
-        this.tree.render(avalue.value);
-      } else {
-        if(this.checkbox) {
-          if(avalue.uncheck) this.tree.uncheckAll();
-          for(var i=0; i<avalue.value.length; i++) {
-            if(avalue.value[i].checked) this.tree.check(this.tree.getNodeById(avalue.value[i].id));
+          if(!isSet(items[i].subtitle)) items[i].subtitle = null;
+          let itemtext = React.createElement(ListItemText, {key: this.getKey('itemtext', items[i].id), id: items[i].id, primary: items[i].title, secondary: items[i].subtitle});
+          //TODO: Custom actions
+          let actions = [];
+          if(checkbox && !checkboxfirst) {
+            actions.push(checkbox);
           }
+          if(!this.readonly) {
+            if(!(isSet(items[i].readonly)&&(items[i].readonly))) {
+              if(this.onEdit) {
+                actions.push(React.createElement(IconButton, {key: this.getKey('editbtn', items[i].id), disabled: this.disabled, edge: 'end', onClick: () => {if(this.onEdit) this.onEdit(this, items[i], props);}}, React.createElement(EditSharpIcon)));
+              }
+              if(this.onDelete) {
+                actions.push(React.createElement(IconButton, {key: this.getKey('removebtn', items[i].id), disabled: this.disabled, edge: 'end', onClick: () => {if(this.onDelete) this.onDelete(this, items[i], props);}}, React.createElement(DeleteSharpIcon)));
+              }
+            }
+            if(this.sortable) {
+              actions.push(React.createElement(ListItemIcon, _extends({key: this.getKey('drag', items[i].id), disabled: this.disabled, edge: 'end', onClick: () => {}}, provided.dragHandleProps), React.createElement(DragHandleSharpIcon)));
+            }
+          }
+          let itemactions = React.createElement(ListItemSecondaryAction, {key: this.getKey('actions', items[i].id), style: {paddingRight: isSet(items[i].open)?props.theme.spacing(3):'0'}}, actions);
+          if(subitems.length) {
+            if(this.tree) {
+              let expand = null;
+              if(isActive) items[i].open = true;
+              if(items[i].open) {
+                expand = React.createElement(ExpandLessIcon, {key: this.getKey('expand', items[i].id), className: classes.arrow});
+              } else {
+                expand = React.createElement(ExpandMoreIcon, {key: this.getKey('expand', items[i].id), className: classes.arrow});
+              }
+              return React.createElement(React.Fragment, {}, [React.createElement(ListItem, {key: this.getKey('item', items[i].id), disabled: this.disabled, button: true, selected: isActive, key: items[i].id, onClick: (e) => {
+                if(e.target==e.currentTarget || e.target.nodeName=='SPAN' || e.target.classList.contains(classes.arrow) || e.target.parentNode.classList.contains(classes.arrow)) {
+                  items[i].open = !items[i].open;
+                  setUpdated(!updated);
+                }
+              }}, [itemicon, itemtext, itemactions, expand]),
+                    React.createElement(Collapse, {key: this.getKey('subitems', items[i].id), in: items[i].open, timeout: 'auto', unmountOnExit: true}, React.createElement(List, {theme: props.theme, component: "div", disabledPadding: true, className: classes.nested}, subitems))]);
+            } else {
+              return React.createElement('li', {key: this.getKey('subitems', items[i].id), className: classes.listSection}, 
+                React.createElement('ul', {className: classes.listHeader}, [React.createElement(ListSubHeader, {key: this.getKey('subheader', items[i].id)}, items[i].title)].concat(subitems))
+              );
+            }
+          } else {
+            if(this.sortable) {
+              items[i].ref = React.createRef();
+              return React.createElement(ListItem, {ref: provided.innerRef, disabled: this.disabled, ContainerProps: provided.draggableProps, key: this.getKey('item', items[i].id), button: true, selected: isActive, onClick: (e) => {
+                if(!this.checkbox) {
+                  if(this.multiple) {
+                    let index = this.value.indexof(items[i].id);
+                    if(index==-1) {
+                      this.value.push(items[i].id);
+                    } else {
+                      this.value.splice(index, 1);
+                    };
+                  } else {
+                    this.value = items[i].id;
+                  }
+                  if(this.onChange) this.onChange(this, items[i], this.value);
+                }
+                setUpdated(!updated);
+              }}, [itemicon, itemtext, itemactions]);
+            } else {
+              return React.createElement(ListItem, {key: this.getKey('item', items[i].id), disabled: this.disabled, button: true, selected: isActive, onClick: (e) => {
+                if(!this.checkbox) {
+                  if(this.multiple) {
+                    let index = this.value.indexof(items[i].id);
+                    if(index==-1) {
+                      this.value.push(items[i].id);
+                    } else {
+                      this.value.splice(index, 1);
+                    };
+                  } else {
+                    this.value = items[i].id;
+                  }
+                  if(this.onChange) this.onChange(this, items[i], this.value);
+                }
+                setUpdated(!updated);
+              }}, [itemicon, itemtext, itemactions]);
+            }
+          }
+        } else {
+          return null;
         }
       }
+      let listitems = [];
+      let hasActive = 0;
+      if(issubmenu) hassubitems = true;
+      for(let i in items) {
+        if(this.sortable) {
+          listitems.push(React.createElement(ReactBeautifulDnd.Draggable, {draggableId: items[i].id, key: this.getKey('draggable', items[i].id), index: (Number.parseInt(i))}, (provided) => addItem(items, i, provided)));
+        } else {
+          let item = addItem(items, i, null);
+          if(item) listitems.push(item);
+        }
+      }
+      if(hasActive>0) {
+        hasActive = 2;
+      }
+      return [listitems, hasActive];
     }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-    }
-    return true;
-  }
-  disable() {
-    if(!this.tree.find('li').hasClass('disabled')) this.tree.disableAll();
-    return true;
-  }
-  disabled() {
-    return this.tree.find('li').hasClass('disabled');
-  }
-  enable() {
-    if(this.tree.find('li').hasClass('disabled')) this.tree.enableAll();
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
-  getValue() {
-    if(this.checkbox) {
-      return this.tree.getCheckedNodes();
+    let [listitems, hasActive] = processitems(this.options, false);
+    let labelcontrols = [];
+    if(this.labeltext) {
+      labelcontrols.push(this.labeltext);
+      if(this.children.length>0) labelcontrols.push(React.createElement(Box, {key: this.getKey('pad'), component: 'span', theme: props.theme, className: classes.pad}));
+      for(let i in this.children) {
+        if(!this.children[i].hidden) {
+          labelcontrols.push(React.createElement(this.children[i].prepare, {key: this.children[i].getID(), disabled: this.disabled, theme: props.theme}));
+        }
+      }
+      this.label = React.createElement(ListSubheader, {key: this.getKey('label')}, labelcontrols);
     } else {
-      return this.tree.getSelections();
+      if(hassubitems) {
+        this.label = React.createElement('li', {key: this.getKey('label')});
+      } else {
+        this.label = null;
+      }
+    }
+    if(this.sortable) {
+      return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(ReactBeautifulDnd.DragDropContext, {onDragEnd: ({source, destination}) => {
+        this.options.move(source.index, destination.index);
+        let srcidx = this.value.indexOf(this.options[source.index].id);
+        let dstidx = this.value.indexOf(this.options[destination.index].id);
+        if((srcidx!=-1)&&(dstidx!=-1)) {
+          this.value.move(srcidx, dstidx);
+        }
+      }}, [this.label, React.createElement(ReactBeautifulDnd.Droppable, {key: this.getKey('droppable'), droppableId: this.getID()}, (provided) => 
+        React.createElement(List, {component: 'ul', fullWidth: this.expand, key: this.getKey('list'), ref: (ref) => {provided.innerRef(ref); provided.innerRef.current = ref; if(ref) {ref.ondragover = this.onDropFiles?((ev) => {ev.preventDefault();}):null; ref.ondrop = this.onDropFiles?this.dropHandler:null}}, className: classes.control, style: {height: this.lines?props.theme.spacing(9*this.lines-1):'auto'}}, 
+        [listitems, provided.placeholder])
+      )]));
+    } else {
+      return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, [this.label, React.createElement(List, {component: 'ul', fullWidth: this.expand, key: this.getKey('list'), ref: (ref) => {if(ref) {ref.ondragover = this.onDropFiles?((ev) => {ev.preventDefault();}):null; ref.ondrop = this.onDropFiles?this.dropHandler:null}}, className: classes.control, style: {height: props.theme.spacing(9*this.lines-1)}}, 
+        listitems
+      )]);
     }
   }
+
+  dropHandler(ev) {
+    let files = [];
+    ev.preventDefault();
+    
+    if (ev.dataTransfer.items) {
+      // Use DataTransferItemList interface to access the file(s)
+      for (var i = 0; i < ev.dataTransfer.items.length; i++) {
+        // If dropped items aren't files, reject them
+        if (ev.dataTransfer.items[i].kind === 'file') {
+          files.push(ev.dataTransfer.items[i].getAsFile());
+        }
+      }
+    } else {
+      // Use DataTransfer interface to access the file(s)
+      for (var i = 0; i < ev.dataTransfer.files.length; i++) {
+        files.push(ev.dataTransfer.files[i]);
+      }
+    }
+    this.onDropFiles(this.avatars, files);
+  }
+
+  setValue(avalue) {
+    if((!isSet(avalue)) || (avalue == null)) avalue = {};
+    if(typeof avalue == 'string') {
+      if(avalue.trim()=='') avalue={};
+      else avalue = {value: avalue};
+    } else if(typeof avalue == 'number') {
+      avalue = {value: avalue.toString()};
+    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
+      if(this.multiple||this.checkbox) {
+        avalue = {value: avalue};
+      } else {
+        avalue = {options: avalue};
+      }
+    }
+    if(isSet(avalue.options)) this.options = avalue.options;
+    if(isSet(avalue.multiple)) {
+      if(avalue.multiple) {
+        if(!(this.value instanceof Array)) {
+          if(this.value !== null) {
+            this.value = [this.value];
+          } else {
+            this.value = [];
+          }
+        }
+        this.multiple = true;
+      } else {
+        if(!this.checkbox) {
+          if(this.value instanceof Array) {
+            if(this.value.length==0) {
+              this.value = null;
+            } else {
+              this.value = this.value[0];
+            }
+          }
+        }
+        this.multiple = false;
+      }
+    }
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
+    }
+    if(isSet(avalue.value)) {
+      if(this.multiple||this.checkbox) {
+        if(!(avalue.value instanceof Array)) {
+          if(avalue.value !== null) {
+            this.value = [avalue.value];
+          } else {
+            this.value = [];
+          }
+        } else {
+          this.value = avalue.value;
+        }
+      } else {
+        if(avalue.value instanceof Array) {
+          if(avalue.value.length==0) {
+            this.value = null;
+          } else {
+            this.value = avalue.value[0];
+          }
+        } else {
+          this.value = avalue.value;
+        }
+      }
+    }
+    if(isSet(avalue.lines)) {
+      this.lines = avalue.lines;
+    }
+    if(isSet(avalue.expand)) {
+      if(avalue.expand) {
+        this.expand = true;
+      } else {
+        this.expand = false;
+      }
+    }
+    if(isSet(avalue.tree)) {
+      if(avalue.tree) {
+        this.tree = true;
+      } else {
+        this.tree = false;
+      }
+    }
+    if(isSet(avalue.avatars)) {
+      if(avalue.avatars) {
+        this.avatars = true;
+      } else {
+        this.avatars = false;
+      }
+    }
+    if(isSet(avalue.switch)) {
+      if(avalue.switch) {
+        this.switch = true;
+        avalue.checkbox = true;
+      } else {
+        this.switch = false;
+      }
+    }
+    if(isSet(avalue.checkbox)) {
+      if(avalue.checkbox) {
+        if(!(this.value instanceof Array)) {
+          if(this.value !== null) {
+            this.value = [this.value];
+          } else {
+            this.value = [];
+          }
+        }
+        this.checkbox = true;
+      } else {
+        if(!this.multiple) {
+          if(this.value instanceof Array) {
+            if(this.value.length==0) {
+              this.value = null;
+            } else {
+              this.value = this.value[0];
+            }
+          }
+        }
+        this.checkbox = false;
+      }
+    }
+    if(isSet(avalue.sortable)) {
+      if(avalue.sortable) {
+        this.sortable = true;
+      } else {
+        this.sortable = false;
+      }
+    }
+    this.redraw();
+    return true;
+  }
+
+  getValue() {
+    return this.value;
+  }
+
 }
 
 /**
-  * onRemove example:<br>
-  * obj.onRemove = function(sender, item) { if(typeof item.removed == 'undefined') { showdialog('dfdfd','dfdf','question',['Yes','No'],function(btn) {if(btn=='Yes') { item.removed=true; if( sender.listRemove(sender.list, item)) sender.list.delete(item.id); }}); return false; } else { return true; } }
+  * onDelete example:<br>
+  * obj.onDelete = function(sender, item) { if(!isSet(item.removed)) { showdialog('dfdfd','dfdf','question',['Yes','No'],function(btn) {if(btn=='Yes') { item.removed=true; if( sender.listRemove(sender.list, item)) sender.list.delete(item.id); }}); return false; } else { return true; } }
 */
 widgets.collection=class collectionWidget extends baseWidget {
   constructor(parent, data, label, hint) {
-    super(parent,data);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='row';
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.className='col-12';
-    this.inputdiv.widget=this;
-    this.node.appendChild(this.inputdiv);
-    this.setParent(parent);
-    this.onAdd = null;
-    this.onRemove = null;
-    this.onChange = null;
-    this.select = new widgets['select'](this.inputdiv, {search: false}, label, hint);
-    this.list = new widgets['list'](this.inputdiv, {checkbox: false, remove: true});
-    this.addbtn = document.createElement('button');
-    this.addbtn.className='btn btn-success';
-    this.addbtn.widget=this;
-    this.addbtnicon=document.createElement('span');
-    this.addbtnicon.className='d-inline-block d-lg-none oi oi-plus';
-    this.addbtnlabel=document.createElement('span');
-    this.addbtnlabel.className='d-none d-lg-inline-block';
-    this.addbtnlabel.textContent=_('add','Добавить');
-    this.addbtn.appendChild(this.addbtnicon);
-    this.addbtn.appendChild(this.addbtnlabel);
-    this.select.inputdiv.appendChild(this.addbtn);
-    this.select.inputdiv.className='col-12 col-lg-7 input-group';
-    this.addbtn.onclick=this.listAdd;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.list.onRemove=this.listRemove;
-    this.list.onChange=this.listChange;
-  }
-  listRemove(sender, item) {
-    sender=sender.node.parentNode.widget;
-    var result = true;
-    if(sender.onRemove) result = sender.onRemove(sender, item);
-    if(result) sender.select.setValue([item]);
-    sender.addbtn.disabled=sender.select.getValue().length==0;
-    return result;
-  }
-  listChange(sender) {
-    sender=sender.node.parentNode.widget;
-    var result = true;
-    if(sender.onChange) result = sender.onChange(sender);
-    return result;
-  }
-  listAdd(sender) {
-    sender=sender.target.widget;
-    var val=sender.select.getValue();
-    var option=sender.select.input.querySelector('option:checked');
-    if(option) {
-      var result = true;
-      if(sender.onAdd) result = sender.onAdd(sender, {id: val, text: option.textContent});
-      if(result) {
-        sender.list.setValue([{id: val, text: option.textContent}]);
-        var j=findById(sender.select.options, val);
-        if(j!=-1) sender.select.options.splice(j,1);
-        option.parentNode.removeChild(option);
-        sender.addbtn.disabled=sender.select.getValue().length==0;
-      }
-    }
-  }
-  resize() {
-    if(typeof this.select!='undefined') this.select.resize();
-    if(typeof this.list!='undefined') this.list.resize();
-    return true;
-  }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {value: [{id: avalue, text: avalue, checked: true}]};
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value == 'undefined') avalue.value=[];
-    if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='collection-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') {
-      this.inputdiv.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.inputdiv.id;
-    }
-    if(typeof avalue.clean== 'undefined') {
-      avalue.clean=false;
-    }
-    for(var i=0; i<avalue.value.length; i++) {
-      if(typeof avalue.value[i] == 'string') avalue.value[i]={id: avalue.value[i], text: avalue.value[i], checked: true};
-    }
-    var avaliable = [];
-    var selected = [];
-    var allitems = [];
-    if(!avalue.clean) allitems=this.select.options.concat(this.list.getOptions());
-    for(var i=0; i<allitems.length; i++) {
-       var j=findById(avalue.value, allitems[i].id);
-       if(j!=-1) {
-         if((typeof avalue.value[j].checked != 'indefined')&&avalue.value[j].checked) {
-           selected.push(allitems[i]);
-         } else {
-           avaliable.push(allitems[i]);
-         }
-       } else {
-         avaliable.push(allitems[i]);
-       }
-    }
-    for(var i=0; i<avalue.value.length; i++) {
-      var j=findById(allitems, avalue.value[i].id);
-      if(j==-1) {
-        if((typeof avalue.value[i].checked != 'undefined')&&avalue.value[i].checked) {
-          selected.push(avalue.value[i]);
-        } else {
-          avaliable.push(avalue.value[i]);
-        }
-      }
-    }
-    if(avaliable.length>0) avaliable[0].checked=true;
-    this.addbtn.disabled=avaliable.length==0;
-    this.select.setValue({value: avaliable, clean: true});
-    this.list.setValue({value: selected, clean: true});
-    var w=this;
-    setTimeout(function() { w.resize() }, 100);
-    return true;
-  }
-  disable() {
-    this.select.disable();
-    this.list.disable();
-    this.addbtn.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.select.disabled()||this.list.disabled();
-  }
-  enable() {
-    this.select.enable();
-    this.list.enable();
-    this.addbtn.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.inputdiv.id;
-  }
-  getValue() {
-    return this.list.getValue();
-  }
-  simplify() {
-    this.select.label.classList.remove('col');
-    this.select.label.classList.remove('mb-md-0');
-    this.select.label.classList.add('col-12');
-    this.select.inputdiv.classList.remove('col-lg-7');
-    return true;
-  }
-}
-
-widgets.iplist=class iplistWidget extends baseWidget {
-  constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
-    this.pairval = false;
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className = 'form-group row';
-    if(this.label) {
-      this.label.className = 'col-12 form-label';
-      this.node.appendChild(this.label);
-    }
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.className = 'input-group col-12';
-    this.inputdiv.widget = this;
-    this.node.appendChild(this.inputdiv);
+    this.basestyle = {
+      box: {
+        '& > div:not(:last-child)': {
+          paddingBottom: maintheme.spacing(2),
+        },
+        paddingBottom: maintheme.spacing(2),
+      }
+    };
+    this.setValue.calls = [];
+    this.defaultvalue = null;
+    this.data = null;
+    this.options = [true];
+    this.value = [];
+    this.entries = [];
+    this.selectcontainter = null;
+    this.select = null;
+    this.entry = null;
+    this.onAdd = null;
+    this.onDelete = null;
+    this.onChange = null;
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
-
-    this.input = document.createElement('input');
-    this.input.type = 'text';
-    this.input.className = 'form-control';
-    this.input.value = '192.168.0.0';
-    this.input.pattern = '([0-9]{1,3}\\.){0,3}[0-9]{0,3}';
-    this.input.onkeypress = this.inputKeypress;
-    this.inputdiv.appendChild(this.input);
-
-    this.select = document.createElement('select');
-    this.select.className='custom-select';
-    var items = [0,8,12,16,24,25,27,29,32,1,2,3,4,5,6,7,9,10,11,13,14,15,17,18,19,20,21,22,23,26,28,30];
-    for(var i=0; i<items.length; i++) {
-      var option = document.createElement('option');
-      option.text=items[i];
-      this.select.appendChild(option);
-    }
-    this.select.value=24;
-    this.inputdiv.appendChild(this.select);
-
-    this.addbtn = document.createElement('button');
-    this.addbtn.className = 'btn btn-secondary oi oi-plus';
-    this.addbtn.style.minWidth='2.4rem';
-    this.addbtn.style.top='0px';
-    this.addbtn.widget = this;
-    this.addbtn.onclick=this.ipAdd;
-    this.inputdiv.appendChild(this.addbtn);
-
-    if((typeof data != 'undefined') && data ) this.setValue(data);
   }
-  inputKeypress(sender) {
-    var BACKSPACE = 8;
-    var DELETE = 46;
-    var TAB = 9;
-    var LEFT = 37 ;
-    var UP = 38 ;
-    var RIGHT = 39 ;
-    var DOWN = 40 ;
-    var END = 35 ;
-    var HOME = 35 ;
-    var result = false;
-    // Checking backspace and delete  
-    if(sender.keyCode == BACKSPACE || sender.keyCode == DELETE || sender.keyCode == TAB 
-        || sender.keyCode == LEFT || sender.keyCode == UP || sender.keyCode == RIGHT || sender.keyCode == DOWN)  {
-        result = true;
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    let flexGrow = null;
+    if(isSet(props.flexGrow)) flexGrow = props.flexGrow;
+    let items = [];
+    if(this.labeltext) {
+      if(this.hinttext) {
+        this.hint = React.createElement(this.createChipHint, {theme: props.theme}, this.hinttext);
+        this.label = React.createElement(Typography, {theme: props.theme, key: this.getKey('label'), component: 'p'}, [this.labeltext, this.hint]);
+      } else {
+        this.label = React.createElement(Typography, {theme: props.theme, key: this.getKey('label'), component: 'p'}, this.labeltext);
+      }
+      items.push(this.label);
     }
-    if(sender.target.pattern) {
-      var expr=RegExp('^'+sender.target.pattern+'$','g');
-      result = expr.test(sender.target.value.substr(0,sender.target.selectionStart)+sender.key+sender.target.value.substr(sender.target.selectionEnd));
-    } else result = true;
-    return result;
-  }
-  ipRemove(sender) {
-    var elem=sender.target.parentNode;
-    elem.parentNode.removeChild(elem);
-    return true;
-  }
-  ipAdd(sender) {
-    sender=sender.target.widget;
-    var val=sender.input.value;
-    var option=sender.select.value;
-    sender.setValue([{ip: val, prefix: option}]);
-    sender.input.value='192.168.0.0';
-    sender.select.value=24;
-  }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      var ip=avalue.split('/');
-      if(typeof ip[1] == 'undefined') ip[1]=32;
-      avalue = {value: [{ip: ip[0], prefix: ip[1]}]};
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value == 'string') {
-      avalue.value = [avalue.value];
-    }
-    if(typeof avalue.value == 'undefined') avalue.value=[];
-    if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='iplist-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') {
-      this.inputdiv.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.inputdiv.id;
-    }
-    if(typeof avalue.clean == 'undefined') {
-      avalue.clean=false;
-    }
-    if(typeof avalue.pairval != 'undefined') {
-      this.pairval=avalue.pairval;
-    }
-    if(avalue.clean||avalue.value.length>1) {
-      var elem=this.node.childNodes[0];
-      while(elem&&(elem!=this.inputdiv)) {
-        var current=elem;
-        elem=elem.nextSibling;
-        if(current.nodeName=='DIV') {
-          this.node.removeChild(current);
-        }
+    if(this.selectcontainter) {
+      if(this.selectcontainter.itemsalign == null) {
+        items.push(React.createElement(Box, {key: this.getKey('select'), display: 'flex'}, [React.createElement(this.selectcontainter.prepare, {theme: props.theme}), React.createElement(this.selectcontainter.btn.prepare, {theme: props.theme})]));
+      } else {
+        items.push(React.createElement(Box, {key: this.getKey('select'), display: 'flex'}, [React.createElement(this.selectcontainter.prepare, {theme: props.theme}), React.createElement(Grid, _extends({key: this.getID(), item: true}, this.selectcontainter.itemsalign), React.createElement(this.selectcontainter.btn.prepare, {theme: props.theme}))]));
       }
     }
-    for(var i=0; i<avalue.value.length; i++) {
-      if(typeof avalue.value[i] == 'string') {
-        var ip=avalue.value[i].split('/');
-        if(typeof ip[1] == 'undefined') ip[1]=32;
-        avalue.value[i] = {ip: ip[0], prefix: ip[1]};
-      }
-      var elem=this.node.childNodes[0];
-      var canadd = true;
-      while(elem&&(elem!=this.inputdiv)) {
-        var current=elem;
-        elem=elem.nextSibling;
-        if(current.nodeName=='DIV') {
-          var ip=current.childNodes[0].value.split('/');
-          if((avalue.value[i].ip==ip[0])) {
-            canadd=false;
-            break;
-          } 
-        }
-      }
-      if(canadd) {
-        var div=document.createElement('div');
-        div.className = 'input-group col-12';
-        this.node.insertBefore(div,this.inputdiv);
-
-        var input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'form-control';
-        input.readOnly = true;
-        input.value = avalue.value[i].ip+'/'+avalue.value[i].prefix;
-        div.appendChild(input);
-
-        var delbtn = document.createElement('button');
-        delbtn.className = 'btn btn-secondary oi oi-minus';
-        delbtn.style.minWidth='2.4rem';
-        delbtn.style.top='0px';
-        delbtn.widget = this;
-        delbtn.onclick=this.ipRemove;
-        div.appendChild(delbtn);
-      }
-    }
-    return true;
-  }
-  disable() {
-    var buttons=this.node.querySelectorAll('.btn');
-    for(var i=0; i<buttons.length; i++) {
-      buttons[i].disabled=true;
-    }
-    this.input.disabled=true;
-    this.select.disabled=true;
-    return true;
-  }
-  disabled() {
-    var result = true;
-    var buttons=this.node.querySelectorAll('.btn');
-    for(var i=0; i<buttons.length; i++) {
-      result &= buttons[i].disabled;
-    }
-    result &= this.input.disabled;
-    result &= this.select.disabled;
-    return result;
-  }
-  enable() {
-    var buttons=this.node.querySelectorAll('.btn');
-    for(var i=0; i<buttons.length; i++) {
-      buttons[i].disabled=false;
-    }
-    this.input.disabled=false;
-    this.select.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.inputdiv.id;
-  }
-  getValue() {
-    var value = [];
-    var elem=this.node.childNodes[0];
-    while(elem&&(elem!=this.inputdiv)) {
-      var current=elem;
-      elem=elem.nextSibling;
-      if(current.nodeName=='DIV') {
-        if(this.pairval) {
-          var ip=current.childNodes[0].value.split('/');
-          value.push({ip: ip[0], prefix: ip[1]});
+    for(let i in this.entries) {
+      if(!this.entries[i].hidden) {
+        if(this.entries[i].itemsalign == null) {
+          items.push(React.createElement(Box, {key: this.getKey('entry', i), display: 'flex'}, [React.createElement(this.entries[i].prepare, {theme: props.theme}), React.createElement(this.entries[i].btn.prepare, {theme: props.theme})]));
         } else {
-          value.push(current.childNodes[0].value);
+          items.push(React.createElement(Box, {key: this.getKey('entry', i), display: 'flex'}, [React.createElement(this.entries[i].prepare, {theme: props.theme}), React.createElement(Grid, _extends({key: this.getID(), item: true}, this.entries[i].itemsalign), React.createElement(this.entries[i].btn.prepare, {theme: props.theme}))]));
         }
       }
     }
-    return value;
+    return React.createElement(Box, {key: this.getKey('root'), className: classes.box, flexGrow: flexGrow}, items);
+  }
+
+  async createSelect(value) {
+    var inputdiv = new widgets.section(null, {});
+    inputdiv.parent = this;
+    if(this.select) {
+      await require(this.select, inputdiv, value);
+    } else {
+      inputdiv.data = new widgets.select(inputdiv, {search: false, options: this.options, value: value, inline: true});
+    }
+    inputdiv.btn = new widgets.iconbutton(null, {color: 'success', icon: 'AddSharpIcon'});
+    inputdiv.btn.parent = inputdiv;
+    inputdiv.btn.onClick = this.newEntry;
+    return inputdiv;
+  }
+
+  async createEntry(value) {
+    this.renderLock();
+    var inputdiv = new widgets.section(null, {});
+    inputdiv.parent = this;
+    if((typeof value == 'string') && (this.options.length > 0)) {
+      let id = this.options.indexOfId(value);
+      if(id != -1) value = this.options[id];
+    }
+    if(this.entry) {
+      await require(this.entry, inputdiv, value);
+    } else {
+      inputdiv.data = new widgets.input(inputdiv, {value: (typeof value == 'string')?value:value.title, inline: true});
+      inputdiv.data.disable();
+    }
+    inputdiv.btn = new widgets.iconbutton(null, {color: 'error', icon: 'RemoveSharpIcon'});
+    inputdiv.btn.parent = inputdiv;
+    inputdiv.btn.onClick = this.removeEntry;
+    this.renderUnlock();
+    return inputdiv;
+  }
+
+  getEntry(sender) {
+    let actiondata = null;
+    if(isSet(sender.data)) actiondata = sender.data.getValue();
+    else actiondata = sender.view.getValue();
+    return actiondata;
+  }
+
+  removeEntry(sender) {
+    let entry = this.entries.indexOf(sender.parent);
+    if(entry != -1) {
+      this.entries.splice(entry, 1);
+    }
+    this.redraw();
+    return false;
+  }
+  
+  async newEntry(sender) {
+    var result = true;
+    this.renderLock();
+    var entry = null;
+    if(sender.parent == this.selectcontainter) {
+      entry = await this.createEntry(this.getEntry(sender.parent));
+      if(this.select) {
+        this.selectcontainter.view.clear();
+      }
+    } else {
+      entry = await this.createEntry(null);
+    }
+    this.entries.push(entry);
+    if(!(this.entry && !this.select)) {
+      let option = null;
+      if(this.options.length>0) option = this.options[0];
+      if(isSet(sender.parent.data)) {
+        sender.parent.data.setValue(option);
+      } else {
+        sender.parent.view.setValue(option);
+      }
+    }
+    this.renderUnlock();
+    this.redraw();
+    return result;
+  }
+
+  preload() {
+    this.loading = true;
+    this.renderLock();
+    for(let i in this.children) {
+      this.children[i].preload();
+    }
+    if(this.selectcontainter) this.selectcontainter.preload();
+    for(let i in this.entries) {
+      this.entries[i].preload();
+    }
+    this.renderUnlock();
+    this.redraw();
+  }
+
+  endload() {
+    this.loading = true;
+    this.renderLock();
+    for(let i in this.children) {
+      this.children[i].endload();
+    }
+    if(this.selectcontainter) this.selectcontainter.endload();
+    for(let i in this.entries) {
+      this.entries[i].endload();
+    }
+    this.renderUnlock();
+    this.redraw();
+  }
+
+  setValue(avalue) {
+    let promise = Promise.resolve({then: async resolve => {
+      await Promise.all(this.setValue.calls);
+      this.setValue.calls.push(promise);
+      this.renderLock();
+      if(typeof avalue == 'string') {
+        avalue = {value: [avalue]};
+      }
+      if((typeof avalue == 'object')&&(avalue instanceof Array)) {
+        avalue = {value: avalue};
+      }
+      if(isSet(avalue.default)) {
+        this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+      }
+      if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+        avalue.value = this.defaultvalue;
+      }
+      //Переводим объект в массив ассоциативный свойств и их значений
+      if((typeof avalue.value == 'object')&&!(avalue.value instanceof Array)) {
+        let newvalue = [];
+        for(let i in avalue.value) {
+          newvalue.push({key: i, value: avalue.value[i]});
+        }
+        avalue.value = newvalue;
+      }
+      if(isSet(avalue.entry)) this.entry = avalue.entry;
+      if(isSet(avalue.select)) {
+        this.select = avalue.select;
+      }
+      if((typeof avalue.data == 'object')) {
+        this.data = avalue.data;
+      }
+      if(isSet(avalue.options)) {
+        this.options = avalue.options;
+        if(!this.entry || (this.entry && this.select)) {
+          if(this.options.length>0) this.show();
+          else this.hide();
+        } else this.show();
+      }
+      if(isSet(avalue.select)) {
+        this.selectcontainter = await this.createSelect(this.options);
+      }
+      if(isSet(avalue.value)) {
+        if(this.entry && !this.select) this.show();
+        this.entries = [];       
+        let count = 0;
+        for(var i in avalue.value) {
+          this.entries.push(await this.createEntry(avalue.value[i]));
+          count++;
+        }
+        if(this.entry && !this.select && (count==0)) {
+          let option = null;
+          if(this.options.length>0) option = this.options[0];
+          this.entries.push(await this.createEntry(option));
+        }
+        if(this.entry && !this.select) {
+          this.entries[0].btn.onClick = this.newEntry;
+          this.entries[0].btn.icon = 'AddIcon';
+          this.entries[0].btn.color = 'success';
+        }
+      }
+      this.setValue.calls.splice(this.setValue.calls.indexOf(promise),1);
+      this.renderUnlock();
+      this.redraw();
+      resolve(true);
+    }});
+    return true;
+  }
+
+  getValue() {
+    let result = [];
+    for(let i in this.entries) {
+      result.push(this.getEntry(this.entries[i]));
+    }
+    return result;
   }
 }
 
 widgets.checkbox=class checkboxWidget extends baseWidget {
   constructor(parent, data, label, hint) {
-    if(typeof label == 'undefined') label='';
+    if(!isSet(label)) label='';
     super(parent,data,label,hint);
-    this.checked=0;
-    this.node = document.createElement('div');
-    this.node.className = 'custom-control custom-checkbox';
-    this.node.widget = this;
-    this.input = document.createElement('input');
-    this.input.type='checkbox';
-    this.input.className='custom-control-input';
-    this.input.widget=this;
-    this.input.onchange=this.checkChange;
+    this.basestyle = {
+      control: {
+        margin: maintheme.spacing(3),
+      },
+    };
+    this.color = 'secondary';
+    this.three = false;
+    this.defaultvalue = null;
+    this.value = false;
     this.onChange=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.node.appendChild(this.input);
-    if(this.label) {
-      this.label.className='custom-control-label';
-      this.node.appendChild(this.label);
-    }
-    this.spanbg = document.createElement('span');
-    this.spanbg.className = 'bg';
-    this.node.appendChild(this.spanbg);
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    if(this.hinttext) {
+      this.hint = React.createElement(this.createChipHint, {key: this.getKey('hint'), theme: props.theme}, this.hinttext);
+    } else {
+      this.hint = null;
+    }
+    this.checkbox = React.createElement(Checkbox, {key: this.getKey('checkbox'), theme: props.theme, color: this.color, checked: this.value == true, indeterminate: this.value == null, disabled: this.disabled, onChange: (e) => {
+      if(this.three) {
+        if(this.value == true) this.value = false;
+        else if(this.value == null) this.value = true;
+        else this.value = null;
+      } else {
+        this.value = !this.value;
+      }
+      if(this.onChange) this.onChange(this, props);
+      this.redraw();
+    }});
+    this.label = React.createElement(FormControlLabel, {key: this.getKey('label'), control: this.checkbox, label: React.createElement(React.Fragment, {}, [this.labeltext, this.hint])});
+    return React.createElement(FormControl, {key: this.getKey('root'), component: 'fieldset', className: classes.control}, this.label);
+  }
+
   setValue(avalue) {
     if(typeof avalue == 'string') {
       avalue = {value: avalue};
@@ -2863,133 +4210,94 @@ widgets.checkbox=class checkboxWidget extends baseWidget {
     if(typeof avalue == 'boolean') {
       avalue = {value: avalue};
     }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='checkbox-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(avalue.value==null) {
-      this.input.indeterminate=true;
-      this.checked=1;
-      if(typeof avalue.three == 'undefined') avalue.three=true;
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    // if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+    //   avalue.value = this.defaultvalue;
+    // }
+    if(avalue.value === null) {
+      this.value = null;
+      if(!isSet(avalue.three)) avalue.three=true;
     } else {
-      this.input.indeterminate=false;
-      this.input.checked=avalue.value;
-      this.checked=avalue.value?2:0;
-    }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-    }
-    if(typeof avalue.single != 'undefined') {
-      if(avalue.single) {
-        this.node.classList.add('form-group');
+      if(typeof avalue.value == 'string') {
+        this.value = (avalue.value == 'yes')||(avalue.value == 'on')||(avalue.value == 'true')||(avalue.value == '1');
       } else {
-        this.node.classList.add('form-remove');
+        this.value = (avalue.value == true) || (avalue.value == 1);
       }
     }
-    if(typeof avalue.three != 'undefined') {
+    if(isSet(avalue.three)) {
       if(avalue.three) {
-        this.input.oninput=this.checkboxInput;
+        this.three = true;
       } else {
-        this.input.oninput=null;
+        this.three = false;
       }
     }
-    if(typeof avalue.toggle != 'undefined') {
-      if(avalue.toggle) {
-        this.node.classList.add('toggle');
-      } else {
-        this.node.classList.remove('toggle');
-      }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
     }
-    if(typeof avalue.large != 'undefined') {
-      if(avalue.large) {
-        this.node.classList.remove('small');
-      } else {
-        this.node.classList.add('small');
-      }
-    }
-    if(typeof avalue.right != 'undefined') {
-      if(avalue.right) {
-        this.node.classList.add('float-right');
-      } else {
-        this.node.classList.remove('float-right');
-      }
-    }
-    if(typeof avalue.inline != 'undefined') {
-      if(avalue.inline) {
-        this.node.classList.add('custom-control-inline');
-      } else {
-        this.node.classList.remove('custom-control-inline');
-      }
-    }
+    this.redraw();
     return true;
   }
-  checkboxInput(sender) {
-    sender.preventDefault();
-    sender.stopPropagation();
-    var widget=sender.target.widget;
-    if(widget.checked==2) {
-      widget.checked=0;
-      widget.input.checked=false;
-      widget.input.indeterminate=false;
-    } else {
-      if(widget.checked==1) {
-        widget.checked=2;
-        widget.input.checked=true;
-        widget.input.indeterminate=false;
-      } else {
-        widget.checked=1;
-        widget.input.checked=false;
-        widget.input.indeterminate=true;
-      }
-    }
-  }
-  checkChange(sender) {
-    var result = true;
-    var id = sender.target.id;
-    if(sender.target.widget.onChange) result=sender.target.widget.onChange(sender.target.widget);
-    return result;
-  }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
+
   getValue() {
-    if(this.input.indeterminate) return null;
-    return this.input.checked;
+    return this.value;
+  }
+
+  reset() {
+    if(this.three) {
+      this.value = this.defaultvalue;
+    } else {
+      if(isSet(this.defaultvalue)) this.value = this.defaultvalue;
+    }
+    this.redraw();
   }
 }
 
 widgets.toggle=class toggleWidget extends baseWidget {
   constructor(parent, data, label, hint) {
-    if(typeof label == 'undefined') label='';
+    if(!isSet(label)) label='';
     super(parent,data,label,hint);
-    this.buttons=false;
-    this.checked=0;
-    this.node = document.createElement('div');
-    this.node.className = 'custom-control custom-switch';
-    this.node.widget = this;
-    this.input = document.createElement('input');
-    this.input.type='checkbox';
-    this.input.className='custom-control-input';
-    this.input.widget=this;
-    this.input.onchange=this.checkChange;
+    this.basestyle = {
+      control: {
+        margin: maintheme.spacing(3),
+      },
+    };
+    this.defaultvalue = null;
+    this.value = false;
+    this.color = 'secondary';
     this.onChange=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.node.appendChild(this.input);
-      if(this.label) {
-      this.label.className='custom-control-label';
-      this.node.appendChild(this.label);
-    }
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    if(this.labeltext&&this.hinttext) {
+      this.hint = React.createElement(this.createChipHint, {key: this.getKey('hint'), theme: props.theme}, this.hinttext);
+    } else {
+      this.hint = null;
+    }
+    this.checkbox = React.createElement(Switch, {key: this.getKey('checkbox'), theme: props.theme, color: this.color, checked: this.value, disabled: this.disabled, onChange: (e) => {
+      this.value = !this.value;
+      if(this.onChange) this.onChange(this, props);
+      this.redraw();
+    }});
+    if(this.labeltext) {
+      this.label = React.createElement(FormControlLabel, {key: this.getKey('label'), control: this.checkbox, label: React.createElement(React.Fragment, {}, [this.labeltext, this.hint])});
+    } else {
+      this.label = React.createElement(this.createSimpleHint, {key: this.getKey('hint'), theme: props.theme, hint: this.hinttext}, React.createElement(FormControlLabel, {key: this.getKey('label'), control: this.checkbox, label: React.createElement(React.Fragment, {})}));
+    }
+    return React.createElement(FormControl, {key: this.getKey('root'), component: 'fieldset', className: classes.control}, this.label);
+  }
+
   setValue(avalue) {
     if(typeof avalue == 'string') {
       avalue = {value: avalue};
@@ -2997,126 +4305,83 @@ widgets.toggle=class toggleWidget extends baseWidget {
     if(typeof avalue == 'boolean') {
       avalue = {value: avalue};
     }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='toggle-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    // if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+    //   avalue.value = this.defaultvalue;
+    // }
     if(avalue.value==null) {
-      this.input.indeterminate=true;
-      this.checked=1;
-      avalue.three=true;
+      this.value = null;
+      if(!isSet(avalue.three)) avalue.three=true;
     } else {
-      this.input.checked=avalue.value;
-      this.checked=avalue.value?2:0;
-    }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-    }
-    if(typeof avalue.buttons != 'undefined') {
-      this.buttons=avalue.buttons;
-    }
-    if(typeof avalue.single != 'undefined') {
-      if(avalue.single) {
-        this.node.classList.add('form-group');
+      if(typeof avalue.value == 'string') {
+        this.value = (avalue.value == 'yes')||(avalue.value == 'on')||(avalue.value == 'true')||(avalue.value == '1');
       } else {
-        this.node.classList.add('form-remove');
+        this.value = (avalue.value == true) || (avalue.value == 1);
       }
     }
-    if(typeof avalue.inline != 'undefined') {
-      if(avalue.inline) {
-        this.node.classList.add('custom-control-inline');
-      } else {
-        this.node.classList.remove('custom-control-inline');
-      }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
     }
-    if(typeof avalue.large != 'undefined') {
-      if(avalue.large) {
-        this.node.classList.add('large');
-      } else {
-        this.node.classList.remove('large');
-      }
-    }
-    if(typeof avalue.three != 'undefined') {
-      if(avalue.three) {
-        this.input.oninput=this.checkboxInput;
-      } else {
-        this.input.oninput=null;
-      }
-    }
-    if(typeof avalue.color != 'undefined') {
-      if(avalue.color) {
-        this.node.classList.add('color');
-      } else {
-        this.node.classList.remove('color');
-      }
-    }
+    this.redraw();
     return true;
   }
-  checkboxInput(sender) {
-    sender.preventDefault();
-    sender.stopPropagation();
-    var widget=sender.target.widget;
-    if(widget.checked==2) {
-      widget.checked=0;
-      widget.input.checked=false;
-      widget.input.indeterminate=false;
-    } else {
-      if(widget.checked==1) {
-        widget.checked=2;
-        widget.input.checked=true;
-        widget.input.indeterminate=false;
-      } else {
-        widget.checked=1;
-        widget.input.checked=false;
-        widget.input.indeterminate=true;
-      }
-    }
-  }
-  checkChange(sender) {
-    var result = true;
-    var id = sender.target.id;
-    if(sender.target.widget.onChange) result=sender.target.widget.onChange(sender.target.widget);
-    return result;
-  }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
+
   getValue() {
-    if(this.input.indeterminate) return null;
-    return this.input.checked;
+    return this.value;
+  }
+
+  reset() {
+    if(this.three) {
+      this.value = this.defaultvalue;
+    } else {
+      if(isSet(this.defaultvalue)) this.value = this.defaultvalue;
+    }
+    this.redraw();
   }
 }
 
 widgets.radio=class radioWidget extends baseWidget {
   constructor(parent, data, label, hint) {
-    if(typeof label == 'undefined') label='';
+    if(!isSet(label)) label='';
     super(parent,data,label,hint);
-    this.node = document.createElement('div');
-    this.node.className = 'custom-control custom-radio';
-    this.node.widget = this;
-    this.input = document.createElement('input');
-    this.input.type='radio';
-    this.input.className='custom-control-input';
-    this.input.widget=this;
-    this.input.onchange=this.radioChange;
+    this.basestyle = {
+      control: {
+        margin: maintheme.spacing(3),
+      },
+    };
+    this.defaultvalue = null;
+    this.value = false;
+    this.color = 'secondary';
     this.onChange=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.node.appendChild(this.input);
-    if(this.label) {
-      this.label.className='custom-control-label';
-      this.node.appendChild(this.label);
-    }
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    if(this.hinttext) {
+      this.hint = React.createElement(this.createChipHint, {key: this.getKey('hint'), theme: props.theme}, this.hinttext);
+    } else {
+      this.hint = null;
+    }
+    this.checkbox = React.createElement(Radio, {key: this.getKey('radio'), theme: props.theme, color: this.color, checked: this.value, disabled: this.disabled, onChange: (e) => {
+      this.value = true;
+      if(this.onChange) this.onChange(this, props);
+      this.redraw();
+    }});
+    this.label = React.createElement(FormControlLabel, {key: this.getKey('label'), control: this.checkbox, label: React.createElement(React.Fragment, {}, [this.labeltext, this.hint])});
+    return React.createElement(FormControl, {key: this.getKey('root'), component: 'fieldset', className: classes.control}, this.label);
+  }
+
   setValue(avalue) {
     if(typeof avalue == 'string') {
       avalue = {value: avalue};
@@ -3124,159 +4389,200 @@ widgets.radio=class radioWidget extends baseWidget {
     if(typeof avalue == 'boolean') {
       avalue = {value: avalue};
     }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='radio-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    this.input.checked=avalue.value;
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
     }
-    if(typeof avalue.single != 'undefined') {
-      if(avalue.single) {
-        this.node.classList.add('form-group');
+    // if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+    //   avalue.value = this.defaultvalue;
+    // }
+    if(avalue.value==null) {
+      this.value = null;
+      if(!isSet(avalue.three)) avalue.three=true;
+    } else {
+      if(typeof avalue.value == 'string') {
+        this.value = (avalue.value == 'yes')||(avalue.value == 'on')||(avalue.value == 'true')||(avalue.value == '1');
       } else {
-        this.node.classList.add('form-remove');
+        this.value = (avalue.value == true) || (avalue.value == 1);
       }
     }
-    if(typeof avalue.inline != 'undefined') {
-      if(avalue.inline) {
-        this.node.classList.add('custom-control-inline');
-      } else {
-        this.node.classList.remove('custom-control-inline');
-      }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
     }
-    if(typeof avalue.group != 'undefined') {
-      this.input.name=avalue.group;
-    }
+    this.redraw();
     return true;
   }
-  radioChange(sender) {
-    var result = true;
-    var id = sender.target.id;
-    if(sender.target.widget.onChange) result=sender.target.widget.onChange(sender.target.widget);
-    return result;
-  }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
+
   getValue() {
-    return this.input.checked;
+    return this.value;
   }
+
+  reset() {
+    if(this.three) {
+      this.value = this.defaultvalue;
+    } else {
+      if(isSet(this.defaultvalue)) this.value = this.defaultvalue;
+    }
+    this.redraw();
+  }
+
 }
 
 widgets.button=class buttonWidget extends baseWidget {
   constructor(parent, data, label, hint) {
-    super(parent,data,label);
-    this.node = document.createElement('button');
-    this.node.className = 'btn';
-    this.node.onclick=this.buttonClick;
-    this.node.widget = this;
+    if(!isSet(label)) label='';
+    super(parent,data,label,hint);
+    this.basestyle = {
+      button: {
+      },
+      buttoninline: {
+        alignSelf: 'flex-start'
+      }
+    };
+    this.expand = false;
+    this.icon = null;
+    this.mode = 'contained';
+    this.color = 'secondary';
     this.onClick=null;
-    this.icon = document.createElement('span');
-    this.node.appendChild(this.icon);
-    if(this.label) {
-      this.node.appendChild(this.label);
-    }
-    this.setValue(data);
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  setLabel(avalue) {
-    this.labeltext = avalue;
-    if(!this.label) {
-      this.label = document.createElement('span');
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    let icon = null;
+    if(isSet(window[this.icon])) icon = React.createElement(window[this.icon]);
+    this.button = React.createElement(Button, {
+      key: this.getKey('button'),
+      theme: props.theme,
+      color: this.color,
+      variant: this.mode,
+      disabled: this.disabled,
+      fullWidth: this.expand,
+      startIcon: icon,
+      className: ((this.parent instanceof widgets.section) && (this.parent.itemsalign==null))?classes.buttoninline:classes.button,
+      onClick: () => {if(this.onClick) this.onClick(this, props);}
+    }, this.labeltext);
+    if(this.hinttext) {
+      return React.createElement(this.createSimpleHint, {key: this.getKey('hint'), theme: props.theme, hint: this.hinttext}, this.button); 
+    } else {
+      return this.button;
     }
-    this.label.textContent = this.labeltext;
-    return true;
   }
-  buttonClick(sender) {
-    var result = true;
-    var id = sender.target.id;
-    if(sender.target.widget.onClick) result=sender.target.widget.onClick(sender.target.widget);
-    return result;
-  }
+
   setValue(avalue) {
-    if(avalue==null) avalue = {};
-    if(typeof avalue == 'string') {
-      avalue = {};
+    if((!isSet(avalue)) || !avalue) avalue = {};
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
     }
-    if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='button-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') {
-      this.node.id=avalue.id;
+    if(typeof avalue.icon == 'string') {
+      this.icon = avalue.icon;
     }
-    if(typeof avalue.onClick != 'undefined') {
-      this.onClick=avalue.onClick;
+    if(typeof avalue.mode == 'string') {
+      if(avalue.mode == 'outlined') {
+        this.mode = 'outlined';
+      } else 
+      if(avalue.mode == 'filled') {
+        this.mode = 'contained';
+      } else this.mode = 'standard';
     }
-    if(typeof avalue.class != 'undefined') {
-      var classname=avalue.class.toLowerCase();
-      switch(classname) {
-        case 'primary':
-        case 'secondary':
-        case 'success':
-        case 'danger':
-        case 'warning':
-        case 'info':
-        case 'light':
-        case 'dark':
-        case 'link': {
-          this.node.className='btn';
-          this.node.classList.add('btn-'+classname);
-        } break;
-      }
-    }
-    if(this.node.classList.length==1) {
-      this.node.classList.add('btn-primary');
-    }
-    if(typeof avalue.icon != 'undefined') {
-      this.icon.className='oi oi-'+avalue.icon;
-      if(this.labeltext!='') this.icon.classList.add('pr-2');
-    }
-    if(typeof avalue.mobile != 'undefined') {
-      if(avalue.mobile) {
-        this.icon.classList.add('d-inline-block');
-        this.icon.classList.add('d-md-none');
-        this.label.classList.add('d-sm-none');
-        this.label.classList.add('d-md-inline');
-        if((this.labeltext!='')&&(this.icon.classList.contains('pr-2'))) {
-          this.icon.classList.add('pr-md-2');
-          this.icon.classList.remove('pr-2');
-        }
+    if(isSet(avalue.expand)) {
+      if(avalue.expand) {
+        this.expand = true;
       } else {
-        this.icon.classList.remove('d-sm-inline-block');
-        this.icon.classList.remove('d-md-none');
-        this.label.classList.remove('d-sm-none');
-        this.label.classList.remove('d-md-inline');
-        if((this.labeltext!='')&&(this.icon.classList.contains('pr-md-2'))) {
-          this.icon.classList.add('pr-2');
-          this.icon.classList.remove('pr-md-2');
-        }
+        this.expand = false;
       }
     }
+    if(typeof avalue.onClick == 'function') {
+      this.onClick = avalue.onClick;
+    }
+    this.redraw();
     return true;
   }
-  disable() {
-    this.node.disabled=true;
+
+  getValue() {
+    return null;
+  }
+}
+
+widgets.iconbutton=class iconbuttonWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    if(!isSet(label)) label='';
+    super(parent,data,label,hint);
+    this.basestyle = {
+      button: {
+      },
+      buttoninline: {
+        alignSelf: 'flex-start'
+      }
+    };
+    this.icon = null;
+    this.mode = 'contained';
+    this.color = 'secondary';
+    this.onClick=null;
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
+    this.setParent(parent);
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    let icon = null;
+    if(isSet(props.data)&&isSet(props.data.icon)) {
+      if(isSet(window[props.data.icon])) icon = React.createElement(window[props.data.icon]);
+    } else {
+      if(isSet(window[this.icon])) icon = React.createElement(window[this.icon]);
+    }
+    this.button = React.createElement(IconButton, {
+      key: this.getKey('button'),
+      theme: props.theme,
+      color: this.color,
+      variant: this.mode,
+      disabled: this.disabled,
+      className: ((this.parent instanceof widgets.section) && (this.parent.itemsalign==null))?classes.buttoninline:classes.button,
+      onClick: () => {if(this.onClick) this.onClick(this, props);}
+    }, icon);
+    if(this.hinttext) {
+      return React.createElement(this.createSimpleHint, {key: this.getKey('hint'), theme: props.theme, hint: this.hinttext}, this.button); 
+    } else {
+      return this.button;
+    }
+  }
+
+  setValue(avalue) {
+    if((!isSet(avalue)) || !avalue) avalue = {};
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
+    }
+    if(typeof avalue.icon == 'string') {
+      this.icon = avalue.icon;
+    }
+    if(typeof avalue.mode == 'string') {
+      if(avalue.mode == 'outlined') {
+        this.mode = 'outlined';
+      } else 
+      if(avalue.mode == 'filled') {
+        this.mode = 'contained';
+      } else this.mode = 'standard';
+    }
+    if(typeof avalue.onClick == 'function') {
+      this.onClick = avalue.onClick;
+    }
+    this.redraw();
     return true;
   }
-  disabled() {
-    return this.node.disabled;
-  }
-  enable() {
-    this.node.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.node.id;
-  }
+
   getValue() {
     return null;
   }
@@ -3284,595 +4590,714 @@ widgets.button=class buttonWidget extends baseWidget {
 
 widgets.buttons=class buttonsWidget extends baseWidget {
   constructor(parent, data, label, hint) {
+    if(!isSet(label)) label='';
     super(parent,data,label,hint);
-    this.multiple=false;
-    this.small=true;
-    this.container = document.createElement('div');
-    this.container.className = 'btn-group btn-group-toggle';
-    this.container.dataset.toggle = 'buttons';
-    this.container.widget = this;
-    if(this.label) {
-      this.node = document.createElement('div');
-      this.node.widget = this;
-      this.node.className='form-group row';
-      this.node.appendChild(this.label);
-      this.subnode = document.createElement('div');
-      this.subnode.className='col-12 col-md-7 text-center';
-      this.node.appendChild(this.subnode);
-      this.subnode.appendChild(this.container);
-    } else {
-      this.node=this.container;
-    }
-    this.class='secondary';
-    this.onChange=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
+    this.basestyle = {
+      button: {
+      },
+      buttoninline: {
+        alignSelf: 'flex-start'
+      }
+    };
+    this.defaultvalue = null;
+    this.buttons = [];
+    this.trigger = false;
+    this.multiple = false;
+    this.mode = 'contained';
+    this.color = 'secondary';
+    this.onClick=null;
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {value: [avalue]};
-    } else
-    if(typeof avalue == 'boolean') {
-      avalue = {value: [avalue]};
-    } else
-    if((typeof avalue == 'object')&&(avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if((typeof avalue.id == 'undefined')&&(this.container.id == '')) avalue.id='buttons-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') {
-      this.container.id=avalue.id;
-    }
-    if(typeof avalue.multiple != 'undefined') {
-      this.multiple=avalue.multiple;
-    }
-    if(typeof avalue.small != 'undefined') {
-      this.small=avalue.small;
-    }
-    if(typeof avalue.class != 'undefined') {
-      this.class=avalue.class;
-    }
-    if(typeof avalue.clean == 'undefined') {
-      avalue.clean=false;
-    }
-    if(typeof avalue.value != 'undefined') {
-      if(typeof avalue.value == 'string') {
-        avalue.value = [avalue.value];
-      } else
-      if(typeof avalue.value == 'boolean') {
-        avalue.value = [avalue.value];
-      }
-      var addnodes=false;
-      if(this.multiple) {
-        var btns=this.container.querySelectorAll('input');
-        for(var j=0; j<btns.length; j++) {
-          btns[j].checked=false;
-          btns[j].parentNode.classList.remove('active');
-        }
-      }
-      for(var i=0; i<avalue.value.length; i++) {
-        if(typeof avalue.value[i] == 'string') avalue.value[i]={id: avalue.value[i], text: avalue.value[i], checked: true};
-        if(typeof avalue.value[i] == 'boolean') avalue.value[i]={id: avalue.value[i]?'true':'false', text: String(avalue.value[i]), checked: true};
-        if(typeof avalue.value[i].checked == 'undefined') avalue.value[i].checked=false;
-        var obj = this.container.querySelector('input[value="'+avalue.value[i].id+'"]');
-        if(obj) {
-          obj.checked = avalue.value[i].checked;
-          if(obj.checked) {
-            if(!this.multiple) {
-              var btns=this.container.querySelectorAll('input');
-              for(var j=0; j<btns.length; j++) {
-                btns[j].checked=false;
-                btns[j].parentNode.classList.remove('active');
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    const [updated, setUpdated] = React.useState(false);
+    let buttons = [];
+    if(this.trigger) {
+      let value = [];     
+      for(let i in this.buttons) {
+        let icon = null;
+        if((isSet(this.buttons[i].icon)) && (isSet(window[this.buttons[i].icon]))) icon = React.createElement(window[this.buttons[i].icon]);
+        let button = React.createElement(ToggleButton, {
+          key: this.getKey('button',this.buttons[i].id),
+          classList: ((this.parent instanceof widgets.section) && (this.parent.itemsalign==null))?classes.buttoninline:classes.button,
+          disabled: (this.disabled||((isSet(this.buttons[i].disabled))&&(this.buttons[i].disabled))),
+          selected: this.buttons[i].checked,
+          variant: this.mode,
+          onClick: () => {
+            if(this.multiple) {
+              this.buttons[i].checked = !this.buttons[i].checked;
+            } else {
+              for(let r in this.buttons) {
+                this.buttons[r].checked = false;
               }
+              this.buttons[i].checked = true;
             }
-            obj.parentNode.classList.add('active');
-          } else {
-            obj.parentNode.classList.remove('active');
+            if(this.onClick) this.onClick(this, buttons[i], props);
+            setUpdated(!updated);
           }
+        }, icon?icon:(isSet(this.buttons[i].shorttitle)?this.buttons[i].shorttitle:this.buttons[i].title));
+        if(isSet(this.buttons[i].shorttitle)) {
+          buttons.push(React.createElement(Tooltip, {arrow: true, title: this.buttons[i].title}, button));
         } else {
-          addnodes = true;
+          buttons.push(button);
         }
+        if((typeof this.buttons[i].checked != 'checked') && this.buttons[i].checked) value.push(this.buttons[i].id);
+        else this.buttons[i].checked = false;
       }
-      if(avalue.clean) this.container.textContent='';
-      if(avalue.clean||addnodes) {
-        for(var i=0; i<avalue.value.length; i++) {
-          var obj = this.container.querySelector('input[value="'+avalue.value[i].id+'"]');
-          if(obj) continue;
-          var label = document.createElement('label');
-          label.className='btn btn-'+this.class;
-          if(this.small) label.style.padding = '0.37rem';
-          if(avalue.value[i].checked) label.classList.add('active'); else label.classList.remove('active');
-          if(typeof avalue.value[i].icon != 'undefined') {
-            var icon = document.createElement('span');
-            icon.className='pr-2 oi oi-'+avalue.value[i].icon;
-            icon.classList.add('d-inline-block');
-            icon.classList.add('d-md-none');
-            label.appendChild(icon);
-          }
-          var text = document.createElement('span');
-          text.textContent = avalue.value[i].text;
-          label.appendChild(text);
-          if(typeof avalue.value[i].shorttext != 'undefined') {
-            var shorttext = document.createElement('span');
-            shorttext.textContent = avalue.value[i].shorttext;
-            label.appendChild(shorttext);
-            text.classList.add('d-none');
-            text.classList.add('d-lg-inline-block');
-            shorttext.classList.add('d-inline-block');
-            shorttext.classList.add('d-lg-none');
-            if(typeof avalue.value[i].icon != 'undefined') {
-              shorttext.classList.add('d-md-none');
-            }
-          } else {
-            if(typeof avalue.value[i].icon != 'undefined') {
-              text.classList.add('d-md-inline-block');
-              text.classList.add('d-none');
-            }
-          }
-          this.container.appendChild(label);
-          var input = document.createElement('input');
-          input.name=this.container.id;
-          input.value=avalue.value[i].id;
-          if(this.multiple) {
-            input.type='checkbox';
-          } else {
-            input.type='radio';
-          }
-          input.autocomplete='off';
-          input.checked=avalue.value[i].checked;
-          input.onchange=this.checkChange;
-          input.widget=this;
-          label.appendChild(input);
-        }
-      }
-    }
-    return true;
-  }
-  checkChange(sender) {
-    var result = true;
-    if(sender.target.widget.onChange) setTimeout(function() {sender.target.widget.onChange(sender.target.widget)}, 100);
-    return result;
-  }
-  disable() {
-    var btns=this.container.querySelectorAll('input');
-    for(var j=0; j<btns.length; j++) {
-      btns[j].disabled=true;
-    }
-    return true;
-  }
-  disabled() {
-    var result=false;
-    var btns=this.container.querySelectorAll('input');
-    for(var j=0; j<btns.length; j++) {
-      result|=btns[j].disabled;
-    }
-    return result;
-  }
-  enable() {
-    var btns=this.container.querySelectorAll('input');
-    for(var j=0; j<btns.length; j++) {
-      btns[j].disabled=false;
-    }
-    return true;
-  }
-  getID() {
-    return this.container.id;
-  }
-  getValue() {
-    var result=null;
-    if(this.multiple) {
-      result=[];
-      var btns=this.container.querySelectorAll('input');
-      for(var j=0; j<btns.length; j++) {
-        if(btns[j].parentNode.classList.contains('active')) {
-          var val=btns[j].value;
-          if(val=='true') val=true;
-          if(val=='false') val=false;
-          result.push(val);
-        };
-      }
+      return React.createElement(ThemeProvider, {theme: props.theme}, React.createElement(ToggleButtonGroup, {key: this.getKey('root'), color: this.color, value: value}, buttons));
     } else {
-      var btns=this.container.querySelectorAll('input');
-      for(var j=0; j<btns.length; j++) {
-        if(btns[j].parentNode.classList.contains('active')) {
-          var val=btns[j].value;
-          if(val=='true') val=true;
-          if(val=='false') val=false;
-          result=val;
+      for(let i in this.buttons) {
+        let icon = null;
+        if((isSet(this.buttons[i].icon)) && (isSet(window[this.buttons[i].icon]))) icon = React.createElement(window[this.buttons[i].icon]);
+        buttons.push(React.createElement(Button, {
+          key: this.getKey('button', this.buttons[i].id),
+          className: ((this.parent instanceof widgets.section) && (this.parent.itemsalign==null))?classes.buttoninline:classes.button,
+          startIcon: icon,
+          variant: this.mode,
+          onClick: () => { if(this.onClick) this.onClick(this, this.buttons[i]);}
+        }, this.buttons[i].title));
+      }
+      if(this.hinttext) {
+        return React.createElement(ThemeProvider, {theme: props.theme}, React.createElement(this.createSimpleHint, {key: this.getKey('hint'), hint: this.hinttext}, React.createElement(ButtonGroup, {theme: props.theme, color: this.color, variant: this.mode, disabled: this.disabled}, buttons))); 
+      } else {
+        return React.createElement(ThemeProvider, {theme: props.theme}, React.createElement(ButtonGroup, {key: this.getKey('root'), color: this.color, variant: this.mode, disabled: this.disabled}, buttons));
+      }
+    }
+  }
+
+  setValue(avalue) {
+    if((!isSet(avalue)) || !avalue) avalue = {};
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
+    }
+    if(isSet(avalue.buttons)&&(avalue.buttons instanceof Array)) {
+      this.buttons = avalue.buttons;
+    }
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
+    }
+    if((isSet(avalue.value))&&(avalue.value instanceof Array)) {
+      for(let i in this.buttons) {
+        if(avalue.value.indexOf(this.buttons[i].id)!=-1) {
+          this.buttons[i].checked = true;
+        } else {
+          this.buttons[i].checked = false;
         }
       }
     }
-    return result;
+    if(isSet(avalue.multiple)) {
+      if(avalue.multiple) {
+        this.multiple = true;
+      } else {
+        this.multiple = false;
+      }
+    }
+    if(isSet(avalue.trigger)) {
+      if(avalue.trigger) {
+        this.trigger = true;
+      } else {
+        this.trigger = false;
+      }
+    }
+    if(typeof avalue.mode == 'string') {
+      if(avalue.mode == 'outlined') {
+        this.mode = 'outlined';
+      } else 
+      if(avalue.mode == 'filled') {
+        this.mode = 'contained';
+      } else this.mode = 'standard';
+    }
+    if(typeof avalue.onClick == 'function') {
+      this.onClick = avalue.onClick;
+    }
+    this.redraw();
+    return true;
+  }
+
+  getValue() {
+    if(this.trigger) {
+      let value = [];
+      for(let i in this.buttons) {
+        if((typeof this.buttons[i].checked != 'checked') && this.buttons[i].checked) value.push(this.buttons[i].id);
+      }
+      return value;
+    } else return null;
   }
 }
 
 widgets.datetime=class datetimeWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
+    moment.locale('ru');
     this.utc = false;
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) this.node.appendChild(this.label);
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.widget = this;
-    if(this.label) {
-      this.inputdiv.className='col-12 col-md-7 input-group date';
-    } else {
-      this.inputdiv.className='col-12 input-group date';
-    }
-    this.node.appendChild(this.inputdiv);
-    this.input = document.createElement('input');
-    this.input.type='text';
-    this.input.className='form-control';
-    this.input.widget=this;
-    this.inputdiv.appendChild(this.input);
-    this.button = document.createElement('div');
-    this.button.className='input-group-append';
-    this.inputdiv.appendChild(this.button);
-    this.btnlabel = document.createElement('span');
-    this.btnlabel.className='datepickerbutton btn btn-secondary clock';
-    this.button.appendChild(this.btnlabel);
+    this.style = 'inline';
+    this.mode = 'standard';
+    this.color = 'secondary';
+    this.toolbar = true;
+    this.readonly = false;
+    this.defaultvalue = null;
+    this.storeas = 'string';
+    this.value = new Date();
     this.format = 'DD.MM.YYYY HH:mm:ss';
-    this.setParent(parent);
-    $(this.inputdiv).datetimepicker({useCurrent: false, locale: 'ru', format: this.format});
-    $(this.inputdiv).data("DateTimePicker").date(moment('1999/01/01 00:00:00'))
-    $(this.inputdiv).on("dp.change", this.pickerChange);
-    this.onChange=null;
-    this.dateFor=null;
-    this.dateFrom=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-  }
-  pickerChange(sender) {
-    var result = true;
-    if(sender.target.widget.onChange) result=sender.target.widget.onChange(sender.target.widget);
-    if(result) {
-      if(sender.target.widget.dateFor) $(sender.target.widget.dateFor.inputdiv).data("DateTimePicker").minDate(sender.date);
-      if(sender.target.widget.dateFrom) $(sender.target.widget.dateFrom.inputdiv).data("DateTimePicker").maxDate(sender.date);
-    }
-    return result;
-  }
-  setValue(avalue) {
-    if((typeof avalue == 'object')&&(avalue._isAMomentObject)) {
-      avalue = {value: avalue};
-    } else if(typeof avalue == 'string') {
-      avalue = {value: avalue};
-    }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='datetime-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.utc != 'undefined') {
-      this.utc = avalue.utc;
-    }
-    if(typeof avalue.format != 'undefined') {
-      this.format = avalue.format;
-      $(this.inputdiv).data("DateTimePicker").format(this.format);
-    }
-    if((typeof avalue.from != 'undefined')&&(avalue.from instanceof datetimeWidget)) {
-      avalue.from.dateFor=this;
-      avalue.from.dateFrom=null;
-      this.dateFrom=avalue.from;
-      this.dateFor=null;
-    }
-    if((typeof avalue.from != 'undefined')&&(avalue.from._isAMomentObject)) {
-      $(this.inputdiv).data("DateTimePicker").minDate(avalue.from);
-    }
-    if((typeof avalue.for != 'undefined')&&(avalue.for._isAMomentObject)) {
-      $(this.inputdiv).data("DateTimePicker").minDate(avalue.for);
-    }
-    if(typeof avalue.value == 'string') avalue.value = moment(avalue.value, this.format);
-    if((typeof avalue.value == 'object')&&(avalue.value._isAMomentObject)) {
-      if(this.utc) avalue.value=new moment(avalue.value.utcOffset(avalue.value.utcOffset()*2).format('DD.MM.YYYY HH:mm:ss'), 'DD.MM.YYYY HH:mm:ss');
-      $(this.inputdiv).data("DateTimePicker").date(avalue.value);
-    }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-    }
-    return true;
-  }
-  disable() {
-    $(this.inputdiv).data("DateTimePicker").disable();
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    $(this.inputdiv).data("DateTimePicker").enable();
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
-  getMoment() {
-    if(this.utc) {
-      return $(this.inputdiv).data("DateTimePicker").date().utc();
-    } else {
-      return $(this.inputdiv).data("DateTimePicker").date();
-    }
-  }
-  getValue() {
-    if(this.utc) {
-      return $(this.inputdiv).data("DateTimePicker").date().utc().format(this.format);
-    } else {
-      return $(this.inputdiv).data("DateTimePicker").date().format(this.format);
-    }
-  }
-}
-
-widgets.datetimefromto=class datetimefromtoWidget extends baseWidget {
-  constructor(parent, data, label, hint) {
-    super(parent,data,label,hint);
-    this.utc=false;
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    if(this.label) this.node.appendChild(this.label);
-    this.dateFrom=new widgets.datetime(this.node, {}, _('from', 'От'));
-    this.dateFrom.widget = this;
-    this.dateFrom.onChange=this.pickerChange;
-    this.inputdiv=this.dateFrom.node;
-    this.inputdiv.className='input-group col-12';
-    this.inputdiv.widget = this;
-    this.dateFor=new widgets.datetime(this.inputdiv, {from: this.dateFrom}, _('for', 'по'));
-    this.dateFor.widget = this;
-    this.dateFor.onChange=this.pickerChange;
-    this.inputdiv.appendChild(this.dateFor.label);
-    this.inputdiv.appendChild(this.dateFor.inputdiv);
-    this.inputdiv.removeChild(this.dateFor.node);
-    this.dateFrom.label.classList.remove('col');
-    this.dateFrom.label.classList.remove('mb-md-0');
-    this.dateFrom.label.classList.add('mb-0');
-    this.dateFrom.label.classList.add('pr-1');
-    this.dateFrom.inputdiv.classList.remove('col-12');
-    this.dateFrom.inputdiv.classList.remove('col-md-7');
-    this.dateFrom.inputdiv.classList.add('custom-file');
-    this.dateFor.label.classList.remove('col');
-    this.dateFor.label.classList.remove('mb-md-0');
-    this.dateFor.label.classList.add('mb-0');
-    this.dateFor.label.classList.add('pr-1');
-    this.dateFor.label.classList.add('pl-1');
-    this.dateFor.inputdiv.classList.remove('col-12');
-    this.dateFor.inputdiv.classList.remove('col-md-7');
-    this.dateFor.inputdiv.classList.add('custom-file');
-    this.format = 'DD.MM.YYYY HH:mm:ss';
-    this.onChange=null;
-    if((typeof data != 'undefined') && data ) this.setValue(data);
+    this.onChange = null;
+    this.dateFor = null;
+    this.dateFrom = null;
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  pickerChange(sender) {
-    var result = true;
-    if(sender.widget.onChange) result=sender.widget.onChange(sender.widget);
-    return result;
-  }
-  setValue(avalue) {
-    if((typeof avalue == 'object')&&(avalue._isAMomentObject)) {
-      avalue = {value: {from: avalue, for: avalue}};
-    } else if(typeof avalue == 'string') {
-      avalue = {value: {from: avalue, for: avalue}};
-    } else if((typeof avalue == 'object')&&((typeof avalue.from != 'undefined')||(typeof avalue.for != 'undefined'))) {
-      avalue = {value: avalue};
+  
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    let hasdate = false;
+    let hastime = false;
+    let ampm = false;
+    let views = [];
+    if(this.format.indexOf('D')!=-1) {
+      hasdate = true;
+      views.push("date");
     }
-    if((typeof avalue.value == 'object')&&(avalue.value._isAMomentObject)) avalue.value={from: avalue.value, for: avalue.value};
-    if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='datetimefromto-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.utc != 'undefined') {
-      this.utc = avalue.utc;
-      this.dateFor.setValue({utc: this.utc});
-      this.dateFrom.setValue({utc: this.utc});
+    if(this.format.indexOf('M')!=-1) {
+      hasdate = true;
+      views.push("month");
     }
-    if(typeof avalue.format != 'undefined') {
-      this.format = avalue.format;
-      this.dateFor.setValue({format: this.format});
-      this.dateFrom.setValue({format: this.format});
+    if(this.format.indexOf('Y')!=-1) {
+      hasdate = true;
+      views.push("year");
     }
-    if(typeof avalue.value == 'object') {
-      if((typeof avalue.value.from != 'undefined')&&(typeof avalue.value.for != 'undefined')) {
-        if(typeof avalue.value.from == 'string') avalue.value.from = new moment(avalue.value.from, this.format);
-        if(typeof avalue.value.for == 'string') avalue.value.for = new moment(avalue.value.for, this.format);
-        if((typeof avalue.value.from == 'object')&&(avalue.value.from._isAMomentObject)&&(typeof avalue.value.for == 'object')&&(avalue.value.for._isAMomentObject)) {
-          if(avalue.value.from.diff(avalue.value.for)>0) {
-            avalue.value.for.add(1,'day');
-          }
-        }
-        if((this.dateFor.getMoment().diff(avalue.value.from)<0)||(this.dateFrom.getMoment().diff(avalue.value.for)>0)) {
-          this.dateFor.setValue(new moment(avalue.value.for));
-          this.dateFrom.setValue(new moment(avalue.value.from));
-          this.dateFor.setValue(avalue.value.for);
-          this.dateFrom.setValue(avalue.value.from);
+    if(this.format.indexOf('h')!=-1) {
+      hastime = true;
+      ampm = true;
+      views.push("hours");
+    } else if(this.format.indexOf('H')!=-1) {
+      hastime = true;
+      ampm = false;
+      views.push("hours");
+    }
+    if(this.format.indexOf('m')!=-1) {
+      hastime = true;
+      views.push("minutes");
+    }    
+    if(this.format.indexOf('s')!=-1) {
+      hastime = true;
+      views.push("seconds");
+    }    
+    let params = {
+      views: views,
+      startFrom: views[0],
+      label: this.labeltext,
+      fullWidth: ((this.parent instanceof baseWidget) && (this.parent.itemsalign!==null)),
+      ampm: ampm,
+      disableToolbar: !this.toolbar,
+      variant: this.style,
+      inputVariant: this.mode,
+      disabled: this.disabled,
+      readOnly: this.readonly,
+      format: this.format,
+      value: this.value,
+      // initialFocusedDate: this.value,
+      clearable: (this.defaultvalue!==null),
+      autoOk: true,
+      animateYearScrolling: true,
+      helperText: this.hinttext,
+      onChange: (value) => {
+        if(value == null) {
+          this.value = this.defaultvalue;
         } else {
-          this.dateFrom.setValue(new moment(avalue.value.from));
-          this.dateFor.setValue(new moment(avalue.value.for));
-          this.dateFrom.setValue(avalue.value.from);
-          this.dateFor.setValue(avalue.value.for);
+          this.value = value;
         }
-      } else if(typeof avalue.value.from != 'undefined') {
-        this.dateFrom.setValue(avalue.value.from);
-      } else if(typeof avalue.value.for != 'undefined') {
-        this.dateFor.setValue(avalue.value.for);
+        if(this.onChange) this.onChange(this, props);
+        this.redraw();
+      },
+      okLabel: _('Принять'),
+      cancelLabel: _('Отменить'),
+      todayLabel: _('Сегодня'),
+      clearLabel: _('Сбросить')
+    };
+    if(this.dateFor) {
+      if(this.dateFor instanceof widgets.datetime) {
+        params.maxDate = this.dateFor.value;
+      } else {
+        params.maxDate = this.dateFor;
+      }
+    };
+    if(this.dateFrom) {
+      if(this.dateFrom instanceof widgets.datetime) {
+        params.minDate = this.dateFrom.value;
+      } else {
+        params.minDate = this.dateFrom;
+      }
+    };
+    
+    if(hastime&&hasdate) {
+      this.picker = React.createElement(KeyboardDateTimePicker, params);
+    } else if(hastime) {
+      this.picker = React.createElement(KeyboardTimePicker, params);
+    } else {
+      this.picker = React.createElement(KeyboardDatePicker, params);
+    }
+    return React.createElement(ThemeProvider, {theme: props.theme}, React.createElement(MuiPickersUtilsProvider, {utils: MomentUtils, locale: this.locale}, this.picker));
+  }
+
+  setValue(avalue) {
+    if(typeof avalue.format == 'string') {
+      this.format = avalue.format;
+    }
+    if(isSet(avalue.utc)) {
+      this.utc = avalue.utc;
+    }
+    if((typeof avalue == 'object')&&(avalue._isAmomentObject)) {
+      avalue = {value: avalue._d};
+    }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
+    }
+    if(typeof avalue.mode == 'string') {
+      if(avalue.mode == 'outlined') {
+        this.mode = 'outlined';
+      } else 
+      if(avalue.mode == 'filled') {
+        this.mode = 'filled';
+      } else this.mode = 'standard';
+    }
+    if(typeof avalue.style == 'string') {
+      if(avalue.style == 'inline') {
+        this.style = 'inline';
+      } else 
+      if(avalue.style == 'dialog') {
+        this.style = 'dialog';
+      } else this.style = 'static';
+    }
+    if(typeof avalue.storeas == 'string') {
+      if(avalue.storeas == 'moment') {
+        this.storeas = 'moment';
+      } else 
+      if(avalue.style == 'date') {
+        this.storeas = 'date';
+      } else this.storeas = 'string';
+    }
+    if((isSet(avalue.from))&&(avalue.from instanceof Date)) {
+      this.dateFrom = avalue.from;
+    }
+    if((isSet(avalue.for))&&(avalue.for instanceof Date)) {
+      this.dateFor = avalue.for;
+    }
+    if((isSet(avalue.from))&&(avalue.from instanceof widgets.datetime)) {
+      this.dateFrom = avalue.from;
+      if(avalue.from.dateFrom == this) avalue.from.dateFrom = null;
+      avalue.from.dateFor = this;
+    }
+    if((isSet(avalue.for))&&(avalue.for instanceof widgets.datetime)) {
+      this.dateFor = avalue.for;
+      if(avalue.for.dateFor == this) avalue.for.dateFor = null;
+      avalue.for.dateFrom = this;
+    }
+    if((isSet(avalue.from))&&(avalue.from === false)) {
+      if((this.dateFrom instanceof widgets.datetime)) this.dateFrom.for = null;
+      this.dateFrom = null;
+    }
+    if((isSet(avalue.for))&&(avalue.for === false)) {
+      if((this.dateFor instanceof widgets.datetime)) this.dateFrom.from = null;
+      this.dateFor = null;
+    }
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
+    }
+    if(typeof avalue.value == 'string') avalue.value = ((avalue.value.indexOf('T')!=-1)?(new Date(avalue.value)):(moment(avalue.value, this.format)._d));
+    if((typeof avalue.value == 'object')&&(avalue.value instanceof Date)) this.value = avalue.value;
+    if((typeof avalue.value == 'object')&&(avalue.value._isAmomentObject)) {
+      if(this.utc) avalue.value=moment(avalue.value.utcOffset(avalue.value.utcOffset()*2).format('DD.MM.YYYY HH:mm:ss'), 'DD.MM.YYYY HH:mm:ss')._d;
+    }
+    if(typeof avalue.defaultvalue == 'string') avalue.defaultvalue = moment(avalue.defaultvalue, this.format)._d;
+    if((typeof avalue.defaultvalue == 'object')&&(avalue.defaultvalue instanceof Date)) this.defaultvalue = avalue.defaultvalue;
+    if((typeof avalue.defaultvalue == 'object')&&(avalue.defaultvalue._isAmomentObject)) {
+      if(this.utc) avalue.defaultvalue=moment(avalue.defaultvalue.utcOffset(avalue.defaultvalue.utcOffset()*2).format('DD.MM.YYYY HH:mm:ss'), 'DD.MM.YYYY HH:mm:ss')._d;
+    }
+    if(isSet(avalue.readonly)) {
+      if(avalue.readonly) {
+        this.readonly = true;
+      } else {
+        this.readonly = false;
       }
     }
-    if(typeof avalue.id != 'undefined') {
-      this.inputdiv.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.inputdiv.id;
+    if(isSet(avalue.toolbar)) {
+      if(avalue.toolbar) {
+        this.toolbar = true;
+      } else {
+        this.toolbar = false;
+      }
     }
+    if(isSet(avalue.utc)) {
+      if(avalue.utc) {
+        this.utc = true;
+      } else {
+        this.utc = false;
+      }
+    }
+    this.redraw();
     return true;
   }
-  disable() {
-    this.dateFrom.disable();
-    this.dateFor.disable();
-    return true;
-  }
-  disabled() {
-    return this.dateFor.disabled()||this.dateFrom.disabled();
-  }
-  enable() {
-    this.dateFrom.enable();
-    this.dateFor.enable();
-    return true;
-  }
-  getID() {
-    return this.inputdiv.id;
-  }
+
   getValue() {
-    return {from: this.dateFrom.getValue(), for: this.dateFor.getValue()};
+    switch(this.storeas) {
+      case 'date': {
+        return this.value;
+      } break;
+      case 'moment': {
+        return moment(this.value);
+      } break;
+      default: {
+        return moment(this.value).format(this.format);
+      }
+    }
   }
+
+  getMoment() {
+    return moment(this.value);
+  }
+
+  getDate() {
+    return this.value;
+  }
+
+  getFormat() {
+    return moment(this.value).format(this.format);
+  }
+
 }
 
 widgets.table=class tableWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group';
-    if(this.label) this.node.appendChild(this.label);
-    this.inputdiv = document.createElement('table');
-    this.inputdiv.className='table table-sm table-hover';
-    this.thead = document.createElement('thead');
-    this.thead.className='thread-inverse bg-white p-sticky';
-    this.thead.style.zIndex=10;
-    this.inputdiv.appendChild(this.thead);
-    this.head = document.createElement('tr');
-    this.thead.appendChild(this.head);
-    this.tbody = document.createElement('tbody');
-    this.tbody.className='thread-inverse';
-    this.inputdiv.appendChild(this.tbody);
-    this.value=[];
-    this.header={};
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-
-    this.node.appendChild(this.inputdiv);
+    this.basestyle = {
+      root: {
+        width: '100%',
+      },
+      paper: {
+        width: '100%',
+        marginBottom: maintheme.spacing(2),
+      },
+      table: {
+        minWidth: 750,
+      },
+    };
+    this.selected = [];
+    this.defaultvalue = null;
+    this.value = [];
+    this.header = {};
+    this.dense = false;
+    this.lines = 5;
+    this.rows = 5;
+    this.page = 0;
+    this.sorted = false;
+    this.sortedby = null;
+    this.sortasc = true;
+    this.onClick = null;
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  addEntry(parent, level, data) {
-    var tr = document.createElement('tr');
-    tr.group = null;
-    tr.widget = this;
-    if(level>1) tr.style.display='none';
-    var canadd=true;
-    var first=true;
-    for(var entry in this.header) {
-      if(typeof data[entry] != 'undefined') {
-        var td = document.createElement('td');
-        var celltext = data[entry];
-        if(this.header[entry].filter) {
-          celltext=this.header[entry].filter(celltext);
-        }
-        if(this.header[entry].control) {
-          if(data[entry]!='') {
-            var obj = new widgets[this.header[entry].control.class](td,this.header[entry].control.initval);
-            obj.setValue(celltext);
-          }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    let headitems = [];
+    headitems.push(React.createElement(TableCell, {
+      key: this.getKey('headfilter'),
+      padding: 'checkbox'
+    }, React.createElement(Tooltip, {arrow: true, title: _('Фильтр')}, React.createElement(IconButton, {
+      onClick: this.showFilterDialog
+    }, React.createElement(FilterListIcon)))));
+    for(let i in this.header) {
+      let hint = null;
+      if(!this.header[i].hidden) {
+        if(this.header[i].description) hint = React.createElement(this.createChipHint, props, this.header[i].description);
+        if(this.header[i].sortable) {
+          headitems.push(React.createElement(TableCell, {
+            key: this.getKey('head', i),
+            align: this.header[i].align,
+            padding: 'default',
+            style: this.header[i].width?{width: this.header[i].width}:null,
+            sortDirection: (this.sortedby == i)?this.sortasc:false,
+          }, React.createElement(TableSortLabel, {
+            active: this.sortedby == i,
+            direction: this.sortasc?'asc':'desc',
+            onClick: () => {
+              if(this.sortedby == i) {
+                this.sortasc = !this.sortasc;
+              } else {
+                this.sortedby = i;
+                this.sortasc = true;
+              }
+              this.sortValues();
+              this.redraw();
+            }
+          }, [this.header[i].headerName, hint])));
         } else {
-          td.textContent = celltext;
+          headitems.push(React.createElement(TableCell, {
+            key: this.getKey('head', i),
+            align: this.header[i].align,
+            padding: 'default',
+            style: this.header[i].width?{width: this.header[i].width}:null,
+          }, [this.header[i].headerName, hint]));
         }
-        if(first) {
-          if((typeof data.value == 'object') && (data.value instanceof Array)||level!=1) {
-            for(var j=0; j<level; j++) {
-              var spacer = document.createElement('div');
-              spacer.className="spacer";
-              td.insertBefore(spacer,td.childNodes[0]);
-              if((j==0)&&(typeof data.value == 'object') && (data.value instanceof Array)) {
-                spacer.className='spacer oi oi-plus';
-                spacer.row=tr;
-                spacer.onclick=this.spacerClick;
+      }
+    }
+    this.tablehead = React.createElement(TableHead, {key: this.getKey('head')}, React.createElement(TableRow, {}, headitems));
+    let tablerows = [];
+    let values = this.value.slice(this.page*this.rows, this.page*this.rows + this.rows);
+    for(let i in values) {
+      let rowcells = [];
+      rowcells.push(React.createElement(TableCell, {key: this.getKey('cellnumber', Number.parseInt(i)+this.page*this.rows)}, '#'+(this.page*this.rows+Number.parseInt(i))));
+      for(let j in this.header) {
+        if(!this.header[j].hidden) {
+          let controls = [];
+          let value = values[i][j];
+          if(this.header[j].valueGetter) {
+            value = this.header[j].valueGetter(this, value, values[i], this.header[j].controls);
+          }
+          if(typeof value == 'string' || typeof value == 'number') {
+            controls.push(value);
+          }
+          if(this.header[j].controls) {
+            for(let k in this.header[j].controls) {
+              if(!this.header[j].controls[k].hidden) {
+                let lastvalue = this.header[j].controls[k].getValue();
+                let newvalue = null;
+                if(isSet(value)&&isSet(value[this.header[j].controls[k].id])) {
+                  newvalue = value[this.header[j].controls[k].id];
+                  this.header[j].controls[k].setValue(newvalue);
+                } else if(typeof value == 'object') {
+                  newvalue = value;
+                  this.header[j].controls[k].setValue(newvalue);
+                }
+                controls.push(React.createElement(this.header[j].controls[k].prepare, {
+                  theme: props.theme,
+                  item: values[i],
+                  data: newvalue,
+                }));
+                this.header[j].controls[k].setValue(lastvalue);
               }
             }
           }
+          rowcells.push(React.createElement(TableCell, {
+            key: this.getKey('cell', i+this.page*this.rows+'_'+j),
+            align: this.header[j].align
+          }, controls));
         }
+      }
+      tablerows.push(React.createElement(TableRow, {
+        hover: true,
+        onClick: () => {
+          if(this.onClick) this.onClick(this, this.value[i]);
+        },
+        tabIndex: -1,
+        selected: this.selected.indexOf(this.value[i].id) != -1,
+        key: this.getKey('row', i+this.page*this.rows),
+      }, rowcells));
+    }
+    this.tablebody = React.createElement(TableBody, {}, tablerows);
+    this.tablecontainer = React.createElement(TableContainer, {
+      key: this.getKey('container')
+    }, React.createElement(Table, {
+      className: classes.table,
+      size: this.dense?'small':'medium',
+    }, [
+      this.tablehead,
+      this.tablebody
+    ]));
+    this.tablepagination = React.createElement(TablePagination, {
+      key: this.getKey('pagination'),
+      rowsPerPageOptions: [5, 10, 25, 100],
+      component: 'div',
+      count: this.value.length,
+      rowsPerPage: this.rows,
+      page: this.page, 
+      onChangePage: (e, newpage) => {
+        this.page = newpage;
+        this.redraw();
+      },
+      onRowsPerPageChange: (e) => {
+        this.page = 0;
+        this.rows = e.target.value;
+        this.redraw();
+      },
+      labelDisplayedRows: (data) => {
+        return _('{0} - {1} из {2}').format(data.from, data.to, data.count);
+      },
+      labelRowsPerPage: _('Строк на страницу:'),
+      nextIconButtonText: _('Далее'),
+      backIconButtonText: _('Назад'),
+    });
+    return React.createElement(ThemeProvider, {
+      theme: props.theme,
+      key: this.getKey('root')
+    }, React.createElement(Box, {
+      style: {
+        hieght: props.theme.spacing(3*(this.lines+1)),
+        width: '100%'
+      }
+    }, React.createElement(Paper, {
+      classname: classes.paper
+    }, [
+      this.tablecontainer,
+      this.tablepagination,
+    ])));
+  }
 
-        td.style['text-align']=this.header[entry].align;
-        tr.appendChild(td);
-        first=false;
-      } else {
-        canadd=false;
-      }
-    }
-    if(canadd) {
-      if(parent) {
-        parent.group.push(tr);
-      }
-      this.tbody.appendChild(tr);
-      if((typeof data.value == 'object') && (data.value instanceof Array)) {
-        tr.group=[];
-        for(var i=0; i<data.value.length; i++) {
-          this.addEntry(tr, level+1, data.value[i]);
+  showFilterDialog(sender) {
+    const dialog = new widgets.dialog(dialogcontent, {id: 'TableFilterDialog', hasclose: false}, ' ');
+    dialog.renderLock();
+    if(dialog.children.length == 0) {
+      dialog.list = new widgets.list(dialog, {checkbox: true, options: [], sortable: true});
+      dialog.list.selfalign = {xs:12};
+      dialog.applyfunc = () => {
+        let values = dialog.list.getValue();
+        localStorage.setItem(this.id+'@'+urilocation, values.join('|'));
+        let newheader = [];
+        for(let i in values) {
+          newheader[values[i]] = this.header[values[i]];
         }
+        for(let i in this.header) {
+          if(values.indexOf(i)!=-1) {
+            newheader[i].hidden = false;
+          } else {
+            newheader[i] = this.header[i];
+            if(newheader[i].headerName.trim()) {
+              newheader[i].hidden = newheader[i].sortable;
+            }
+          }
+        }
+        this.header = newheader;
+        dialog.hide();
+        this.redraw();
       }
     }
-    return canadd;
-  }
-  collapseNode(sender) {
-    var result=false;
-    for(var i=0; i<sender.group.length; i++) {
-      sender.group[i].style.display='none';
-      result=true;
-    }
-    return result;
-  }
-  expandNode(sender) {
-    var result=false;
-    for(var i=0; i<sender.group.length; i++) {
-      sender.group[i].style.display='table-row';
-      result=true;
-    }
-    return result;
-  }
-  spacerClick(sender) {
-    var widget = sender.target.row.widget;
-    if(sender.target.classList.contains('oi-plus')) {
-      if(widget.expandNode(sender.target.row)) {
-        sender.target.classList.remove('oi-plus');
-        sender.target.classList.add('oi-minus');
-      }
-    } else {
-      if(widget.collapseNode(sender.target.row)) {
-        sender.target.classList.remove('oi-minus');
-        sender.target.classList.add('oi-plus');
+    let options = [];
+    let selected = [];
+    for(let i in this.header) {
+      if(this.header[i].headerName) {
+        options.push({
+          id: i,
+          title: this.header[i].headerName,
+          disabled: !this.header[i].sortable,
+        })
+        if(!this.header[i].hidden) selected.push(i);
       }
     }
+    dialog.list.setValue({options: options, value: selected});
+    dialog.renderUnlock();
+    dialog.show();
   }
+
   setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {id: avalue};
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
+    if((typeof avalue == 'object') && (avalue instanceof Array)) {
       avalue = {value: avalue};
     }
-    if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='table-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.clean == 'undefined') {
-      avalue.clean=false;
+    if(isSet(avalue.sorted)) {
+      if(avalue.sorted) {
+        this.sorted = true;
+      } else {
+        this.sorted = false;
+      }
     }
     if(typeof avalue.head == 'object') {
-      avalue.clean=true;
-      this.header={};
-      this.head.innerHtml='';
-      var th=null;
+      let lastheader = this.header;
+      this.header = {};
+      let i = 0;
       for(var entry in avalue.head) {
-        this.header[entry]={text: avalue.head[entry], hint: null, control: null, filter: null, align: 'left'};
-        if(avalue.head[entry]) {
-          th = document.createElement('th');
-          th.textContent=avalue.head[entry];
-          th.colSpan=1;
-          th.id=entry;
-          this.head.appendChild(th);
+        if(this.sorted && (i==0)) this.sortedby = entry;
+        i++;
+        if(isSet(lastheader[entry])) {
+          this.header[entry] = lastheader[entry];
+          this.header[entry].headerName = avalue.head[entry];
         } else {
-          th.colSpan=th.colSpan+1;
+          this.header[entry]= {
+            headerName: avalue.head[entry],
+            width: null,
+            description: null,
+            hidden: false,
+            controls: null,
+            valueGetter: null,
+            sortable: true,
+            sortfunc: null,
+            align: 'left'
+          };
         }
       }
-    }
-    if(typeof avalue.value == 'object') {
-      if(avalue.clean) {
-        this.value=avalue.value;
-        this.tbody.innerHTML='';
-      } else {
-        this.value=this.value.concat(avalue.value);
+      let values = localStorage.getItem(this.id+'@'+urilocation);
+      if(isSet(values)) {
+        values = values.split('|');
+        let newheader = [];
+        for(let i in values) {
+          newheader[values[i]] = this.header[values[i]];
+        }
+        for(let i in this.header) {
+          if(values.indexOf(i)!=-1) {
+            newheader[i].hidden = false;
+          } else {
+            newheader[i] = this.header[i];
+            if(newheader[i].headerName.trim()) {
+              newheader[i].hidden = newheader[i].sortable;
+            }
+          }
+        }
+        this.header = newheader;
       }
-      for(var i=0; i<avalue.value.length; i++) {
-        this.addEntry(null, 1, avalue.value[i]);
-      }
     }
-    if(typeof avalue.id != 'undefined') {
-      this.inputdiv.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.inputdiv.id;
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
+    }
+    if(avalue.value instanceof Array) {
+      this.value = avalue.value;
+      if(this.sorted) {
+        this.sortValues();
+      }
     }
     return true;
+  }
+
+  sortValues() {
+    if(this.sortedby=='') return;
+    let widget = this;
+    this.value.sort(function(a, b) {
+      if((isSet(a[widget.sortedby]))&&(isSet(b[widget.sortedby]))) {
+        if(widget.header[widget.sortedby].sortfunc) {
+          return (widget.sortasc?1:-1)*widget.header[widget.sortedby].sortfunc(a[widget.sortedby], b[widget.sortedby]);
+        } else {
+          return (widget.sortasc?1:-1)*a[widget.sortedby].toString().localeCompare(b[widget.sortedby].toString(), [], {numeric: true});
+        }
+      } else {
+        return (widget.sortasc?1:-1)*a.toString().localeCompare(b.toString(), [], {numeric: true});
+      }
+    });
   }
 
   /**
@@ -3883,153 +5308,797 @@ widgets.table=class tableWidget extends baseWidget {
   * \return Истину при успешной смене текста подсказки
   */
   setHeadHint(acolumn, ahint) {
-    if(typeof this.header[acolumn] != 'undefined') {
-      if(!this.header[acolumn].hint) {
-        this.header[acolumn].hint=document.createElement('span');
-        this.header[acolumn].hint.className='badge badge-pill badge-info badge-help';
-        this.header[acolumn].hint.setAttribute('data-toggle','popover');
-        this.header[acolumn].hint.setAttribute('data-placement','top');
-        this.header[acolumn].hint.setAttribute('data-trigger','hover');
-        this.header[acolumn].hint.setAttribute('data-html',true);
-        $(this.header[acolumn].hint).popover();
-        var col = this.head.querySelector('[id=\''+acolumn+'\'');
-        this.header[acolumn].hint.setAttribute('data-original-title',col.textContent);
-        col.textContent+=' ';
-        col.appendChild(this.header[acolumn].hint);
-      }
-      this.header[acolumn].hint.setAttribute('data-content',ahint);
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].description = ahint;
       return true;
     }
     return false;
   }
+
+  /**
+  * \fn bool showColumn(String acolumn)
+  * Показывает столбец таблицы
+  * \tparam String acolumn Наименование столбца
+  * \return Истину при успешной смене отображения столбца
+  */
+  showColumn(acolumn) {
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].hidden = false;     
+    }
+    return false;
+  }
+
+  /**
+  * \fn bool hideColumn(String acolumn)
+  * Скрывает столбец таблицы
+  * \tparam String acolumn Наименование столбца
+  * \return Истину при успешной смене отображения столбца
+  */
+  hideColumn(acolumn) {
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].hidden = true;     
+    }
+    return false;
+  }
+
+  /**
+  * \fn bool setHeadWidth(String acolumn, String awidth)
+  * Устанавливает ширину загловка таблицы.
+  * \tparam String acolumn Наименование столбца
+  * \tparam String awidth Ширина столбца
+  * \return Истину при успешной смене ширины столбца
+  */
+  setHeadWidth(acolumn, awidth) {
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].width = awidth;
+      return true;
+    }
+    return false;
+  }
+
+    /**
+  * \fn bool setCellAlign(String acolumn, String aalign)
+  * Устанавливает выравнивание текста в ячейках таблицы.
+  * \tparam String acolumn Наименование столбца
+  * \tparam String aalign Выравнивание ячеек
+  * \return Истину при успешной смене выравнивния ячеек
+  */
+  setCellAlign(acolumn, aalign) {
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].align = aalign;
+      return true;
+    }
+    return false;
+  }
+
+  enableCellSort(acolumn) {
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].sortable = true;
+      return true;
+    }
+  }
+
+  disableCellSort(acolumn) {
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].sortable = false;
+      return true;
+    }
+  }
+
+  setCellSortFunc(acolumn, asortfunc) {
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].sortfunc = asortfunc;
+      return true;
+    }
+  }
+
   setCellFilter(acolumn, afilter) {
-    if(typeof this.header[acolumn] != 'undefined') {
-      this.header[acolumn].filter=afilter;
+    if(isSet(this.header[acolumn])) {
+      this.header[acolumn].valueGetter = afilter;
       return true;
     }
   }
+
   setCellControl(acolumn, acontrol) {
-    if(typeof this.header[acolumn] != 'undefined') {
-      this.header[acolumn].control=acontrol;
+    if(isSet(this.header[acolumn])) {
+      if(acontrol instanceof Array) {
+        this.header[acolumn].controls = acontrol;
+      } else {
+        this.header[acolumn].controls = [acontrol];
+      }
       return true;
     }
     return false;
   }
+
   disable() {
-    this.inputdiv.disabled=true;
+    super.disable();
     return true;
   }
-  disabled() {
-    return this.inputdiv.disabled;
-  }
+
   enable() {
-    this.inputdiv.disabled=false;
+    super.enable();
     return true;
   }
-  getID() {
-    return this.inputdiv.id;
-  }
+
   getValue() {
     return this.value;
   }
+
 }
 
 widgets.audio=class audioWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label);
-    if(typeof widgets.audio.collection == 'undefined') widgets.audio.collection=[];
+    if(!isSet(widgets.audio.collection)) widgets.audio.collection=[];
     widgets.audio.collection.push(this);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.onPlay=null;
-    this.onPause=null;
-    this.audio = document.createElement('audio');
-    this.audio.onerror=this.playError;
-    this.audio.widget = this;
-    this.node.appendChild(this.audio);
-    this.playbtn = new widgets.button(this.node, {class: 'light', icon: 'media-play'});
-    this.playbtn.onClick = this.playClick;
-    this.playbtn.node.classList.add('w-50');
-    this.playbtn.node.classList.add('btn-sm');
-    this.playbtn.icon.classList.remove('pr-2');
-    this.downloadbtn = new widgets.button(this.node, {class: 'secondary', icon: 'data-transfer-download'});
-    this.downloadbtn.onClick = this.downloadClick;
-    this.downloadbtn.node.classList.add('w-50');
-    this.downloadbtn.node.classList.add('btn-sm');
-    this.downloadbtn.icon.classList.remove('pr-2');
-    if(this.label) {
-      this.node.appendChild(this.label);
-    }
-    this.setValue(data);
+    this.onPlay = null;
+    this.onPause = null;
+    this.audio = null;
+    this.defaultvalue = null;
+    this.value = null;
+    this.paused = true;
+    this.filename = null;
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
     this.setParent(parent);
   }
-  playpause(sender) {
-    console.log(sender);
-    if(!sender.audio.paused) {
-      sender.audio.pause();
-      sender.playbtn.icon.classList.remove("oi-media-pause");
-      sender.playbtn.icon.classList.add("oi-media-play");
-    } else {
-      for(var i=0; i<widgets.audio.collection.length; i++) {
-        if(!widgets.audio.collection[i].audio.paused) {
-          widgets.audio.collection[i].audio.pause();
-          sender.playbtn.icon.classList.remove("oi-media-pause");
-          sender.playbtn.icon.classList.add("oi-media-play");
-        }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const [updated, setUpdated] = React.useState(false);
+    React.useEffect(() => {
+      this.audio.current.onerror=this.playError;
+      this.audio.current.onplay = () => {
+        if(this.onPlay) return this.onPlay(this);
+        this.paused = false;
+        setUpdated(!updated);
+        return false;
+      };
+      this.audio.current.onpause = () => {
+        if(this.onPause) return this.onPause(this);
+        this.paused = true;
+        setUpdated(!updated);
+        return false;
+      };
+    });
+    let playing = false;
+    if(isSet(this.audio)&&isSet(this.audio.current)) {
+      if(this.audio.current.src == this.value) {
+        playing = !this.audio.current.paused;
+      } else {
+        playing = false;
       }
-      sender.audio.play();
-      sender.playbtn.icon.classList.remove("oi-media-play");
-      sender.playbtn.icon.classList.add("oi-media-pause");
     }
+    this.audio = React.createRef();
+    this.playbtn = React.createElement(IconButton, {theme: props.theme, key: this.getKey('play'), disabled: this.disabled, onClick: () => {
+      if(!this.audio.current.paused) {
+        this.audio.current.pause();
+      } else {
+        for(var i=0; i<widgets.audio.collection.length; i++) {
+          if(isSet(widgets.audio.collection[i].audio)&&isSet(widgets.audio.collection[i].audio.current) && !widgets.audio.collection[i].audio.current.paused) {
+            widgets.audio.collection[i].audio.current.pause();
+          }
+        }
+        this.audio.current.play();
+      }
+      setUpdated(!updated);
+    }, 'aria-label': 'playpause'}, playing?React.createElement(PauseIcon):React.createElement(PlayArrowIcon));
+    this.downloadbtn = React.createElement(IconButton, {theme: props.theme, key: this.getKey('down'), onClick: this.downloadClick, 'aria-label': 'download', disabled: (!isSet(this.value)||this.disabled)}, React.createElement(GetAppIcon));
+    this.player = React.createElement('audio', {ref: this.audio, key: this.getKey('audio'), src: this.value});
+    return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, [this.player, this.playbtn, this.downloadbtn]);
   }
+
   playError(sender) {
     var result = true;
-    var widget = sender.target.widget;
-    widget.playpause(widget);
-    showalert('danger','Невозможно воспроизвести запись');
+    showalert('danger',_('Невозможно воспроизвести запись'));
     return result;
   }
-  playClick(sender) {
-    var result = true;
-    var widget = sender.node.parentNode.widget;
-    widget.playpause(widget);
-    return result;
-  }
+
   downloadClick(sender) {
-    var result = true;
-    var widget = sender.node.parentNode.widget;
-    window.location=widget.audio.src;
+    let result = true;
+    let dataURLtoBlob = function( dataUrl, callback ) {
+      var req = new XMLHttpRequest;
+
+      req.open( 'GET', dataUrl );
+      req.responseType = 'arraybuffer'; // Can't use blob directly because of https://crbug.com/412752
+
+      req.onload = function fileLoaded(e)
+      {
+          // If you require the blob to have correct mime type
+          var mime = this.getResponseHeader('content-type');
+
+          callback( new Blob([this.response], {type:mime}) );
+      };
+
+      req.send();
+    }
+
+    dataURLtoBlob(this.value, (data) => {
+      saveAs(data, this.filename);
+    })
     return result;
   }
+
   setValue(avalue) {
     if(avalue==null) avalue = {};
     if(typeof avalue == 'string') {
       avalue = {value: avalue};
     }
-    if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='audio-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') {
-      this.node.id=avalue.id;
+    if(avalue instanceof Blob) {
+      avalue = {value: avalue};
+    }
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
     }
     if(typeof avalue.value == 'string') {
-      this.audio.src = avalue.value;
+      this.filename = null;
+      this.value = avalue.value;
+      if(this.value.match(/^data:/)!==null) {
+        this.filename = this.value.split('/').pop();
+      }
+    }
+    if(typeof avalue.filename == 'string') {
+      this.filename = avalue.filename;
+    }
+    this.redraw();
+    return true;
+  }
+
+  getValue() {
+    return this.value;
+  }
+
+  clear() {
+    widgets.audio.collection.splice(widgets.audio.collection.indexOf(this), 1);
+    super.clear();
+  }
+}
+
+widgets.colorpicker=class colorpickerWidget extends baseWidget {
+
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.color = 'lightGreen';
+    this.shade = '600';
+    this.defaultvalue = MaterialUI.colors[this.color][this.shade];
+    this.value = this.defaultvalue;
+    this.options = [];
+    for(let shade in MaterialUI.colors[this.color]) {
+      this.options.push({id: shade, title: shade});
+    }
+    if(isSet(label)) {
+      this.select = new widgets.select(null, {options: this.options, value: '600'}, label);
+    } else {
+      this.select = new widgets.select(null, {options: this.options, value: '600'}, _('Оттенок'));
+    }
+    this.select.onChange = () => {
+      this.shade = this.select.getValue();
+      this.value = MaterialUI.colors[this.color][this.shade];
+      if(this.onChange) this.onChange(this);
+      this.redraw();
+    }
+    this.basestyle = {
+      box: {
+        width: maintheme.spacing(7*4-3)+' !important',
+        height: maintheme.spacing(5*4)+' !important',
+      },
+      colorbtn_root: {
+        borderRadius: '0px !important',
+      },
+      colorbtn_label: {
+        width: maintheme.spacing(2)+' !important',
+        height: maintheme.spacing(2)+' !important',
+      },
+    };
+
+    this.onChange=null;
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
+    this.setParent(parent);
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    let colors = [];
+    colors.push(React.createElement(IconButton, {
+      key: this.getKey('transparent'),
+      classes: {
+        root: classes.colorbtn_root,
+        label: classes.colorbtn_label,
+      },
+      onClick: () => {
+        this.color = null;
+        this.value = null;
+        if(this.onChange) this.onChange(this);
+        this.redraw();
+      }
+    }, (this.color == null)?React.createElement(FiberManualRecordIcon):null));
+    for(let color in MaterialUI.colors) {
+      if(color != 'common') {
+        colors.push(React.createElement(IconButton, {
+          key: this.getKey(color),
+          classes: {
+            root: classes.colorbtn_root,
+            label: classes.colorbtn_label,
+          },
+          onClick: () => {
+            this.color = color;
+            this.value = MaterialUI.colors[color][this.shade];
+            if(this.onChange) this.onChange(this);
+            this.redraw();
+          },
+          style: {
+            backgroundColor: MaterialUI.colors[color][this.shade],
+          },
+        }, (this.color == color)?React.createElement(FiberManualRecordIcon):null));
+      }
+    }
+    return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme},
+      React.createElement(Box, {}, [
+        React.createElement(this.select.prepare, {theme: props.theme, width: maintheme.spacing(7*4-3)}),
+        React.createElement(Box, {className: classes.box}, colors),
+      ])
+    );
+  }
+
+  setValue(avalue) {
+    if((typeof avalue=='undefined') || (avalue===null)) avalue = {};
+    if(typeof avalue == 'string') avalue = {value: avalue};
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if(typeof(avalue.value != 'undefined')&&(!avalue.value)) {
+      avalue.value = this.defaultvalue;
+    }
+    if(isSet(avalue.value)) {
+      this.color = null;
+      this.shade = null;
+      for(let color in MaterialUI.colors) {
+        if((color != 'common')&&(this.color == null)) for(let shade in MaterialUI.colors[color]) {
+          if(MaterialUI.colors[color][shade] == avalue.value) {
+            this.color = color;
+            this.shade = shade;
+            this.select.setValue(this.shade);
+            break;
+          }
+        }
+      }
+      if(this.color == null) {
+        this.color = 'lightGreen';
+        this.shade = '600';      
+        this.select.setValue(this.shade);
+      }
+      this.value = MaterialUI.colors[this.color][this.shade];
+    }
+    this.redraw();
+    return true;
+  }
+
+  setLabel(label) {
+    if(isSet(this.select)) {
+      if(isSet(label)) {
+        this.select.setLabel(label);
+      } else {
+        this.select.setLabel(_('Оттенок'));
+      }
+    }
+    super.setLabel(label);
+  }
+
+  getValue() {
+    return this.value;
+  }
+}
+
+widgets.chart=class chartWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+
+    this.basestyle = {
+    };
+
+    this.chartdata = {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [],
+      },
+      options: {
+        responsive: true,
+        aspectRatio: 2.3,
+        legend: {
+          position: 'bottom',
+          labels: {
+            boxWidth: 12
+          }
+        },
+        plugins: {
+          colorschemes: {
+            scheme: 'tableau.Tableau20'
+          }
+        }
+      }
+    };
+
+    this.onClick=null;
+    this.onLegendClick=null;
+    this.onHintLabel=null;
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
+    this.setParent(parent);
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    let chart = null;
+    switch(type) {
+      case 'line': chart = Chart.Line; break;
+      case 'bar': chart = Chart.Bar; break;
+      case 'radar': chart = Chart.Radar; break;
+      case 'doughnut': chart = Chart.Doughnut; break;
+      case 'polararea': chart = Chart.PolarArea; break;
+      case 'bubble': chart = Chart.Bubble; break;
+      case 'pie': chart = Chart.Pie; break;
+      case 'scatter': chart = Chart.Scatter; break;
+      default: chart = Chart.Line;
+    }
+    return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, React.createElement(chart, {data: this.chartdata.data, options: this.chartdata.options}));
+  }
+
+  selectData(dataset, index) {
+    if(!isSet(this.chart.data.datasets[dataset].selected)) this.chart.data.datasets[dataset].selected = [];
+    this.chart.data.datasets[dataset].selected[index] = {color: this.chart.data.datasets[dataset]._meta[0].data[index]._model.backgroundColor, radius: this.chart.data.datasets[dataset]._meta[0].data[index]._model.outerRadius, lw: this.chart.legend.legendItems[index].lineWidth};
+    let color=new Color(this.chart.data.datasets[dataset]._meta[0].data[index]._model.backgroundColor);
+    color.lightness(color.lightness()*0.8);
+    this.chart.data.datasets[dataset]._meta[0].data[index]._model.backgroundColor = color.rgbString();
+    this.chart.data.datasets[dataset]._meta[0].data[index]._model.outerRadius += 10;
+    this.chart.legend.legendItems[index].lineWidth = 0;
+    this.chart.render(150);
+  }
+
+  unselectData(dataset, index) {
+    if(!isSet(this.chart.data.datasets[dataset].selected)) return;
+    if(isSet(this.chart.data.datasets[dataset].selected[index])) {
+      this.chart.data.datasets[dataset]._meta[0].data[index]._model.backgroundColor = this.chart.data.datasets[dataset].selected[index].color;
+      this.chart.data.datasets[dataset]._meta[0].data[index]._model.outerRadius = this.chart.data.datasets[dataset].selected[index].radius;
+      this.chart.legend.legendItems[index].lineWidth = this.chart.data.datasets[dataset].selected[index].lw;
+      delete this.chart.data.datasets[dataset].selected[index];
+    }
+    this.chart.render(150);
+  }
+
+  unselectAll() {
+    for(let dataset in this.chart.data.datasets) {
+      if(isSet(this.chart.data.datasets[dataset].selected)) delete this.chart.data.datasets[dataset].selected;
+    }
+    this.chart.update();
+  }
+
+  getSelected() {
+    let selected = [];
+    for(let dataset in this.chart.data.datasets) {
+      if(isSet(this.chart.data.datasets[dataset].selected)) {
+        for(let index in this.chart.data.datasets[dataset].selected) {
+          selected.push({dataset: dataset, index: index});
+        }
+      }
+    }
+    return selected;
+  }
+
+  isSelected(dataset, index) {
+    if(!isSet(this.chart.data.datasets[dataset].selected)) return false;
+    if(isSet(this.chart.data.datasets[dataset].selected[index])) return true;
+    return false;
+  }
+
+  setTitle(avalue) {
+    if(avalue == "") {
+      this.chart.titleBlock.options.display = false;
+      this.chart.titleBlock.options.text = "";
+    } else {
+      this.chart.titleBlock.options.display = true;
+      this.chart.titleBlock.options.text = avalue;
+    }
+    this.chart.update();
+  }
+
+  setValue(avalue) {
+    if(!isSet(avalue)) avalue = {};
+    if(typeof avalue == 'string') {
+      avalue = {value: avalue};
+    } else if(typeof avalue == 'number') {
+      avalue = {value: String(avalue)};
+    }
+    if((!isSet(avalue.id))&&(this.input.id == '')) avalue.id='chart-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(!isSet(avalue.pattern)) avalue.pattern=null;
+    let initindex = this.chart.data.labels.length;
+    let initdsindex = this.chart.data.datasets.length;
+    if((isSet(avalue.clean))&&(avalue.clean)) {
+      initindex = 0;
+      initdsindex = 0;
+    }
+    if(typeof avalue.legend == 'object') {
+      let index = initindex;
+      for(let i in avalue.legend) {
+        this.chart.data.labels[index++]=avalue.legend[i];
+      }
+      if(typeof avalue.value != 'object') {
+        initindex = index;
+      }
+    }
+    if(typeof avalue.value == 'object') {
+      let dsindex = initdsindex;
+      let index = initindex;
+      for(let i in avalue.value) {
+        if(avalue.value[i] instanceof Array) {
+          if(!isSet(this.chart.data.datasets[dsindex])) this.chart.data.datasets[dsindex] = {};
+          this.chart.data.datasets[dsindex].label = i;
+          if(!isSet(this.chart.data.datasets[dsindex].data)) this.chart.data.datasets[dsindex].data = [];
+          index = initindex;
+          for(let j in avalue.value[i]) {
+            this.chart.data.datasets[dsindex].data[index++] = avalue.value[i][j];
+          }
+          dsindex++;
+        } else {
+          if(!isSet(this.chart.data.datasets[dsindex])) this.chart.data.datasets[dsindex] = {};
+          if(!isSet(this.chart.data.datasets[dsindex].data)) this.chart.data.datasets[dsindex].data = [];
+          this.chart.data.datasets[dsindex].data[index++] = avalue.value[i];
+        }
+      }
+      initdsindex = dsindex;
+      initindex = index;
+      this.unselectAll();
+    }
+    let len = this.chart.data.labels.length;
+    for(let i=initindex; i < len; i++) {
+      this.chart.data.labels.pop();
+    }
+    len = this.chart.data.datasets.length;
+    for(let i=initdsindex; i < len; i++) {
+      this.chart.data.datasets.pop();
+    }
+    len = this.chart.data.datasets.length;
+    for(let i=0; i < len; i++) {
+      let dslen = this.chart.data.datasets[i].data.length;
+      for(let j=initindex; j < dslen; j++) {
+        this.chart.data.datasets[i].data.pop();
+      }
+    }
+    if(isSet(avalue.id)) {
+      this.input.id=avalue.id;
+      if(this.label) this.label.htmlFor=this.input.id;
     }
     return true;
   }
-  disable() {
-    this.node.disabled=true;
+
+}
+
+widgets.progress=class progressWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.defaultvalue = null;
+    this.value = 0;
+    this.buffer = null;
+    this.color = 'primary';
+    this.basestyle = {
+
+    };
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
+    this.setParent(parent);
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    if(this.value == null) {
+      this.progress = React.createElement(LinearProgress, {color: this.color});
+    } else {
+      if(this.buffer !== null) {
+        this.progress = React.createElement(LinearProgress, {color: this.color, variant: 'buffer', value: this.value, valueBuffer: this.buffer});
+      } else {
+        this.progress = React.createElement(LinearProgress, {color: this.color, variant: 'determinate', value: this.value});
+      }
+    }
+    return React.createElement(ThemeProvider, {key: this.getKey('root'), theme: props.theme}, this.progress);
+  }
+
+  setValue(avalue) {
+    if((!isSet(avalue))||avalue==null) avalue = {};
+    if(typeof avalue == 'number') {
+      avalue = {value: avalue};
+    } else if(typeof avalue == 'string') {
+      avalue = {value: Number.parseFloat(avalue)};
+    }
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
+    }
+    if(isSet(avalue.value)) {
+      if(typeof avalue.value == 'string') {
+        this.value = Number.parseFloat(avalue.value);
+      } else {
+        this.value = avalue.value;
+      }
+    }
+    if(avalue.buffer == null) {
+      this.buffer = null;
+    } else if(isSet(avalue.buffer)) {
+      if(typeof avalue.buffer == 'string') {
+        this.buffer = Number.parseFloat(avalue.buffer);
+      } else {
+        this.buffer = avalue.buffer;
+      }
+    }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
+    }
+    this.redraw();
     return true;
   }
-  disabled() {
-    return this.node.disabled;
-  }
-  enable() {
-    this.node.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.node.id;
-  }
+
   getValue() {
-    return null;
+    if(this.buffer == null) {
+      return this.value;
+    } else {
+      return {value: this.value, buffer: this.buffer};
+    }
   }
+}
+
+widgets.volumemeter=class volumemeterWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.defaultvalue = null;
+    this.value = 0;
+    this.drawvalue = 0;
+    this.bar = null;
+    this.canvasCtx = null;
+    this.color = 'primary';
+    this.gradient = false;
+    this.basestyle = {
+      bar: {
+        width: '100%',
+        height: '4px',
+      }
+    };
+    this.props = {theme: maintheme};
+    this.renderLock();
+    if((isSet(data)) && data ) this.setValue(data);
+    this.renderUnlock();
+    this.setParent(parent);
+  }
+
+  prepare(props) {
+    const [drawingState, setDrawingState] = React.useState(false);
+    this.drawingstate = drawingState;
+    this.setdrawingstate = setDrawingState;
+    const useStyles = makeStyles(this.basestyle);
+    const classes = useStyles();
+    React.useEffect(() => {
+      this.canvasCtx = this.bar.current.getContext("2d");
+      this.animate();
+      return () => {this.canvasCtx = null};
+    });
+    this.bar = React.createRef();
+    this.props = props;
+    return React.createElement(Box, {component: 'canvas', key: this.getKey('bar'), className: classes.bar, ref: this.bar});
+  }
+
+  setValue(avalue) {
+    if((!isSet(avalue))||avalue==null) avalue = {};
+    if(typeof avalue == 'number') {
+      avalue = {value: avalue};
+    } else if(typeof avalue == 'string') {
+      avalue = {value: Number.parseFloat(avalue)};
+    }
+    if(isSet(avalue.default)) {
+      this.defaultvalue = avalue.default;
+      if(!isSet(avalue.value)) avalue.value = false;
+    }
+    if((this.defaultvalue!==null)&&isSet(avalue.value)&&(avalue.value === false)) {
+      avalue.value = this.defaultvalue;
+    }
+    if(isSet(avalue.value)) {
+      if(typeof avalue.value == 'string') {
+        this.value = Number.parseFloat(avalue.value);
+      } else {
+        this.value = avalue.value;
+      }
+    }
+    if(typeof avalue.color == 'string') {
+      this.color = avalue.color;
+    }
+    if(isSet(avalue.gradient)) {
+      if(avalue.gradient) {
+        this.gradient = true;
+      } else {
+        this.gradient = false;
+      }
+    }
+    this.animate();  
+    return true;
+  }
+
+  getValue() {
+    return this.value;
+  }
+
+  animate() {
+    if(isSet(this.bar)&&isSet(this.bar.current)&&isSet(this.canvasCtx)) {
+      let lightcolor = maintheme.palette[this.color].light.match(/^rgb[a]{0,1}\(([0-9]+), *([0-9]+), *([0-9]+)/m);
+      if(lightcolor == null) {
+        lightcolor = maintheme.palette[this.color].light.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/m);
+        lightcolor[1] = Number.parseInt('0x'+lightcolor[1]);
+        lightcolor[2] = Number.parseInt('0x'+lightcolor[2]);
+        lightcolor[3] = Number.parseInt('0x'+lightcolor[3]);
+      }
+      lightcolor = 'rgba({0},{1},{2},0.2)'.format(lightcolor[1], lightcolor[2], lightcolor[3]);
+      this.canvasCtx.clearRect(0, 0, this.bar.current.width, this.bar.current.height);
+      this.canvasCtx.fillStyle = lightcolor;
+      this.canvasCtx.fillRect(0, 0, this.bar.current.width, this.bar.current.height);
+
+      let gradient = null;
+      if(this.gradient) {
+        gradient = this.canvasCtx.createLinearGradient(0, 0, this.bar.current.width, 0);
+        // Добавление трёх контрольных точек
+        gradient.addColorStop(0, this.props.theme.palette.success.main);
+        gradient.addColorStop(.6, this.props.theme.palette.success.light);
+        gradient.addColorStop(.8, this.props.theme.palette.warning.main);
+        gradient.addColorStop(1, this.props.theme.palette.error.main);
+      } else {
+        gradient = this.props.theme.palette[this.color].main;
+      }
+      this.canvasCtx.fillStyle = gradient;
+      this.canvasCtx.fillRect(0, 0, this.bar.current.width*this.drawvalue/100, this.bar.current.height);
+      
+      if(this.value<this.drawvalue) {
+        this.drawvalue -= 4;
+        if(this.value>this.drawvalue) this.drawvalue=this.value;
+      }
+      else if(this.value>this.drawvalue) {
+        this.drawvalue += 4;
+        if(this.value<this.drawvalue) this.drawvalue=this.value;
+      }
+      if(this.drawvalue != this.value) {
+        requestAnimationFrame(() => {this.animate()});
+      } else {
+        this.canvasCtx.clearRect(0, 0, this.bar.current.width, this.bar.current.height);
+        this.canvasCtx.fillStyle = lightcolor;
+        this.canvasCtx.fillRect(0, 0, this.bar.current.width, this.bar.current.height);
+        this.canvasCtx.fillStyle = gradient;
+        this.canvasCtx.fillRect(0, 0, this.bar.current.width*this.drawvalue/100, this.bar.current.height);
+      }
+    } else {
+      this.drawvalue = this.value;
+    }
+  }
+
 }

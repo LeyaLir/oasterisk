@@ -4,180 +4,142 @@
     <!-- Required meta tags -->
     <meta charset="utf-8">
     <meta http-equiv="Content-Type" content="text/html;charset=UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="viewport" content="minimum-scale=1, initial-scale=1, width=device-width" />
 
-    <!-- Bootstrap CSS -->
-    <link rel="stylesheet" href="<?=fingerprint('/css/bootstrap.min.css')?>">
-    <link rel="stylesheet" href="<?=fingerprint('/css/bootstrap-datetimepicker.css')?>">
-    <link rel="stylesheet" href="<?=fingerprint('/css/select2.min.css')?>">
-    <link rel="stylesheet" href="<?=fingerprint('/css/select2-bootstrap.min.css')?>">
-    <link rel="stylesheet" href="<?=fingerprint('/css/open-iconic-bootstrap.min.css')?>">
-    <link rel="stylesheet" href="<?=fingerprint('/css/sidebar.css')?>">
-    <link rel="stylesheet" href="<?=fingerprint('/css/gijgo.min.css')?>">
-    <link rel="stylesheet" href="<?=fingerprint('/css/dashboard.css')?>">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <!-- Fonts to support Material Design -->
+    <link rel="stylesheet" href="<?=fingerprint('/css/roboto.css')?>" />
+    <!-- Icons to support Material Design -->
+    <link rel="stylesheet" href="<?=fingerprint('/css/Chart.min.css')?>">
+    <title></title>
+  </head>
+  <body style='margin: 0px;'>
+    <header>
+    </header>
+    <section class='dialogs'></section>
+    <main style='background-color: #fff; min-height: 100%;'>
+    <div class='alerts'></div>
+    <nav style="display: flex;">
+     <div class='mainmenu'></div>
+     <content style="flex-grow: 1;"></content>
+    </nav>
+    </main>
+    <footer>
+    </footer>
     <!-- jQuery first, then Tether, then Bootstrap JS. -->
-    <script src="<?=fingerprint('/js/core.js')?>"></script>
-    <script src="<?=fingerprint('/js/jquery.min.js')?>"></script>
-    <script src="<?=fingerprint('/js/tether.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/clsx.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/moment-with-locales.js')?>"></script>
+    <script src="<?=fingerprint('/js/react.development.js')?>"></script>
+    <script src="<?=fingerprint('/js/react-dom.development.js')?>"></script>
+    <script src="<?=fingerprint('/js/material-ui.development.js')?>"></script>
+    <script src="<?=fingerprint('/js/material-ui-pickers.umd.min.js')?>"></script>
     <script src="<?=fingerprint('/js/asterisk.js')?>"></script>
+    <script src="<?=fingerprint('/js/material-icons.js')?>"></script>
+    <script src="<?=fingerprint('/js/reactTextMask.js')?>"></script>
+    <script src="<?=fingerprint('/js/ReactDnD.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/Chart.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/FileSaver.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/react-chartjs-2.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/RecordRTC.min.js')?>"></script>
     <script src="<?=fingerprint('/js/widgets.js')?>"></script>
     <script>
-      if(isTouchDevice()) {
-        $("<link/>", {
-          rel: "stylesheet",
-          type: "text/css",
-          href: "/css/sidebar-touch.css"
-        }).appendTo("head");
-      }
-    </script>
-    <title><?=$webmodules[$location]->getMenu()[0]?></title>
-  </head>
-  <body>
-    <div class="modal fade" id='messagebox'>
-      <div class="modal-dialog" role="document">
-        <div class="modal-content">
-          <div class="modal-header" style="border-top-left-radius: .3rem; border-top-right-radius: .3rem;">
-            <h5 class="modal-title"></h5>
-            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-              <span aria-hidden="true">&times;</span>
-            </button>
-          </div>
-          <div class="modal-body">
-            <p></p>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-primary" id="OK">ОК</button>
-            <button type="button" class="btn btn-success" id="Yes">Да</button>
-            <button type="button" class="btn btn-success" id="YesToAll">Да для всех</button>
-            <button type="button" class="btn btn-success" id="Copy">Копировать</button>
-            <button type="button" class="btn btn-warning" id="No">Нет</button>
-            <button type="button" class="btn btn-warning" id="NoToAll">Нет для всех</button>
-            <button type="button" class="btn btn-warning" id="Rename">Переименовать</button>
-            <button type="button" class="btn btn-success" id="Apply">Принять</button>
-            <button type="button" class="btn btn-danger" id="Cancel">Отмена</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class='alerts col-xs-12 col-sm-6 col-md-4 col-lg-3'></div>
-     <nav class="navbar navbar-expand-sm navbar-dark fixed-top bg-dark justify-content-start">
-      <span class="navbar-brand"><img class="inverted" src="/favicon.svg" width="25" height="25" alt="OAS'terisk"> OAS'terisk</span>
-      <div class="navbar-expand d-flex" id="navbarsExampleDefault" style="flex-grow: 1;">
-        <ul class="navbar-nav mr-auto">
-          <?=getMainMenu()?>
-        </ul>
-        <ul class="navbar-nav mr-right">
-          <li class="nav-item d-flex"><a class='nav-link' href="#" onClick="logout()"><i class="oi oi-account-logout"></i><span class="d-none d-md-inline-block">Выход</span></a></li>
-        </ul>
-        <button class="navbar-toggler navbar-nav d-flex d-sm-none" style="right: 0.5rem; top: 0.5rem;" type="button" data-toggle="collapse" data-target="#sidebarCollapse" aria-controls="sidebarCollapse" aria-expanded="false" aria-label="Toggle navigation">
-          <span class="navbar-toggler-icon"></span>
-        </button>
-      </div>
-    </nav>
-
-    <main role="main" class="d-flex align-items-stretch pt-4 mt-2">
-     <div class="sidebar bg-light" id='sidebarCollapse'>
-      <div class="container">
-        <ul class="list-unstyled" id="lmenuaccordion">
-            <?=getLeftMenu()?>
-        </ul>
-        <ul class="list-unstyled list-unstyled-bottom bg-dark d-none d-sm-block">
-            <li><a onClick='leftsidebar_toggle(this);'><i class="oi oi-fullscreen-exit"  style="transform: rotate(90deg);"></i><span></span></a></li>
-        </ul>
-      </div>
-     </div>
-     <div class="mx-3 container-fluid position-relative">
-      <div id='root-content'>
-      <?php
-       $loc=explode('/',$location);
-       $locpath=array_shift($loc);
-       foreach($loc as $locpart) {
-         $locpath.='/'.$locpart;
-         if(isset($webmodules[$locpath])&&$webmodules[$locpath]->method_exists('render')) $webmodules[$locpath]->render();
-       }
-      ?>
-      </div>
-      <footer class='small'>
-       <p>Copyright © 2019 — <a href='https://oas.su/' target='_blank'>«OAS» LLC</a>
-      <?php
-       $version = null;
-       $path = explode('/',$webmodules[$location]->getFilepath());
-       $locpath=dirname(__FILE__).'/modules/';
-       foreach($path as $pathpart) {
-         $locpath.=$pathpart.'/';
-         if(file_exists($locpath.'version')) {
-           $version = file_get_contents($locpath.'version');
-         }
-       }
-       if($version!==null) {
-         printf(" — version %s", $version);
-       }
-      ?>
-       </p>
-      </footer>
-     </div>
-     <div class="sidebar sidebar-right bg-light disabled" id='sidebarRightCollapse'>
-      <div class="container">
-        <ul class="list-unstyled" id='rmenuaccordion'>
-        </ul>
-        <ul class="list-unstyled list-unstyled-bottom row bg-dark">
-            <li><a onClick='rightsidebar_toggle(this);'><i class="oi oi-fullscreen-exit d-none d-sm-inline-block"></i><i class="oi oi-fullscreen-enter d-sm-none"></i><span></span></a></li>
-            <li class='bg-danger delbtn'><a id='delbtn'><i class="oi oi-trash"></i></a></li>
-            <li class='bg-success addbtn'><a id='addbtn'><i class="oi oi-plus"></i></a></li>
-        </ul>
-      </div>
-     </div>
-     <button class='bg-danger sb-delbtn disabled' id='delbtn'><i class="oi oi-trash"></i></button>
-     <button class='bg-success sb-addbtn disabled' id='addbtn'><i class="oi oi-plus"></i></button>
-     <button class='bg-success sb-applybtn disabled' id='applybtn'><i class="oi oi-check"></i></button>
-    </main>
-
-    <script src="<?=fingerprint('/js/popper.min.js')?>"></script>
-    <script src="<?=fingerprint('/js/bootstrap.min.js')?>"></script>
-    <script src="<?=fingerprint('/js/gijgo.min.js')?>"></script>
-    <script src="<?=fingerprint('/js/moment-with-locales.js')?>"></script>
-    <script src="<?=fingerprint('/js/bootstrap-datetimepicker.js')?>"></script>
-    <script src="<?=fingerprint('/js/select2.min.js')?>"></script>
-    <script src="<?=fingerprint('/locales/select2.ru.js')?>"></script>
-    <script src="<?=fingerprint('/js/ie10-viewport-bug-workaround.js')?>"></script>
-    <script src="<?=fingerprint('/js/contextmenu.js')?>"></script>
-    <script src="<?=fingerprint('/js/table2CSV.js')?>"></script>
-    <script src="<?=fingerprint('/js/FileSaver.min.js')?>"></script>
-    <script src="<?=fingerprint('/js/Sortable.js')?>"></script>
-    <script src="<?=fingerprint('/js/sidebar.js')?>"></script>
-    <script>
-      var rootcontent = document.querySelector('#root-content');
-      function logout() {
-        $.getJSON('/?json=logout', function(data) {
-          location.reload();
-        });
-        return false;
-      }
-      $(document).ready(function() {
-        window.onresize=function() {
-          for(var i=0; i<rootcontent.childNodes.length; i++) {
-            if(typeof rootcontent.childNodes[i].widget != 'undefined') {
-              rootcontent.childNodes[i].widget.resize();
-            }
+      var userdata = null;
+      var urilocation = '<?=$location?>';
+      var colorscheme = maintheme;
+      var appbar = null;
+      var dialogcontent = null;
+      var rootcontent = null;
+      var alerts = document.querySelector('div.alerts');
+      (async () => {
+        try {
+          let colors = await asyncRequest('get', {}, 'rest/general/appearence');
+          if(colors) {
+            if(isSet(colors.user)) colors = colors.user;
+            else if(isSet(colors.group)) colors = colors.group;
+            else if(isSet(colors.system)) colors = colors.system;
+            else if(isSet(colors.defaults)) colors = colors.defaults;
+            maintheme = createMuiTheme({
+              palette: {
+                primary: {
+                  main: colors.primary,
+                },
+                secondary: {
+                  main: colors.secondary,
+                },
+                success: {
+                  main: colors.success,
+                },
+                info: {
+                  main: colors.info,
+                },
+                warning: {
+                  main: colors.warning,
+                },
+                error: {
+                  main: colors.error,
+                }
+              },
+            });
+            darktheme = createMuiTheme({
+              palette: {
+                primary: {
+                  main: colors.secondary,
+                },
+                secondary: {
+                  main: colors.primary,
+                },
+                success: {
+                  main: colors.success,
+                },
+                info: {
+                  main: colors.info,
+                },
+                warning: {
+                  main: colors.warning,
+                },
+                error: {
+                  main: colors.error,
+                }
+              },
+            });
           }
+        } finally {
+
         }
-        if(localStorage.getItem("sidebar-right")!='true') {
-          var $el = $('.sidebar-right span.sidebar-pin').parent();
-          var $clone = $el.clone().appendTo($el.parent());
-          $el.remove();
-          $el = $clone;
-          $el.addClass("hidden");
+        colorscheme = ((urilocation.split('/')[0]=='settings')?darktheme:maintheme);
+        appbar = new widgets.appbar(document.querySelector('header'), null, "");
+        appbar.mainmenu = new widgets.mainmenu(document.querySelector('nav > div.mainmenu'));
+        sendRequest('getmenu', {}, 'rest/core').success(function(data) {
+          appbar.mainmenu.setValue({items: data});
+        });
+        sendRequest('get', {id: '<?=$moduleclass::$user->id?>'}, 'rest/security/user').success(function(data) {
+          userdata = data;
+          appbar.mainmenu.render();
+        });
+        dialogcontent = new widgets.section(document.querySelector('section.dialogs'));
+        dialogcontent.itemsalign = null;
+        rootcontent = new widgets.section(document.querySelector('content'));
+        rootcontent.renderLock();
+        rootcontent.setLabel = appbar.setLabel; //Смена заголовка
+        rootcontent.setReset = appbar.setReset; //Установка кнопки "Сбросить"
+        rootcontent.setApply = appbar.setApply; //Установка кнопки "Сохранить"
+        rootcontent.setAppend = appbar.setAppend; //Установка кнопки "Создать"
+        rootcontent.setElement = appbar.setElement; //Смена выделенного объекта
+        appbar.onReturn = (sender) => {
+          rootcontent.onReturn(sender);
         }
-      });
+        window.onpopstate = function(event) {
+          loadLocation(document.location.pathname.substr(1), event.state);
+        }
+
+        window.onresize=function() {
+          rootcontent.resize();
+        }
+        setViewMode('<?=$moduleclass::$user->getViewMode()?>');
+
+        rootcontent.renderUnlock();
+        loadLocation(urilocation);
+      })();
     </script>
-    <?php
-       $loc=explode('/',$location);
-       $locpath=array_shift($loc);
-       foreach($loc as $locpart) {
-         $locpath.='/'.$locpart;
-         if(isset($webmodules[$locpath])&&$webmodules[$locpath]->method_exists('scripts')) $webmodules[$locpath]->scripts();
-       }
-     ?>
   </body>
 </html>
