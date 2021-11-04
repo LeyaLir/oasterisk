@@ -1,0 +1,95 @@
+<?php
+
+namespace sound;
+
+class MusicOnHoldCollection extends \module\Collection {
+  
+  /**
+   * Открытый INI файл с доступными модулями MusicOnHold
+   *
+   * @var \config\INI $ini
+   */
+  private $ini = null;
+
+  public function __construct() {
+    $this->ini = self::getINI('/etc/asterisk/musiconhold.conf');
+    parent::__construct();
+  }
+
+  /**
+   *  Перематывает итератор на первый элемент массива полей
+   *
+   * @return void 
+   */
+  public function rewind() {
+    $this->items = array();
+    foreach($this->ini as $sectionkey => $section) {
+      $this->items[] = $sectionkey;
+    }
+    reset($this->items);
+  }
+
+  /**
+   * Возвращает текущий элемент массива полей
+   *
+   * @return mixed
+   */
+  public function current() {
+    $section = current($this->items);
+    return new MusicOnHoldSubject($section);
+  }
+
+  public static function getMOHDirectory() {
+    $ini = self::getINI('/etc/asterisk/asterisk.conf');
+    $return = (string) $ini->directories->astdatadir;
+    unset($ini);
+    return $return;
+  }
+
+  private function sortlist($a, $b) {
+    return strcmp($a->title, $b->title);
+  }
+
+  public function getMOHDirectories($dir = '', $rootdir = '') {
+    if($rootdir == '') $rootdir = self::getMOHDirectory();
+    $list = array();
+    if($dh = opendir($rootdir . ($dir?('/'.$dir):''))) {
+      while(($file = readdir($dh)) !== false) {
+        if(is_dir($rootdir . ($dir?('/'.$dir):'') . '/' . $file)) {
+          if($file[0]!='.') {
+            $directryinfo = (object) array('id' => ($dir?($dir.'/'):'').$file, 'title' => $file, 'icon' => 'oi oi-folder');
+            $directryinfo->value = $this->getMOHDirectories(($dir?($dir.'/'):'').$file, $rootdir);
+            $list[] = $directryinfo;
+          }
+        }
+      }
+      closedir($dh);
+    }
+    usort($list, array($this, 'sortlist'));
+    return $list; 
+  }
+
+  public function getMOHFiles($dir = '', $rootdir = '') {
+    if($rootdir == '') $rootdir = self::getMOHDirectory();
+    $list = array();
+    if($dh = opendir($rootdir . ($dir?('/'.$dir):''))) {
+      while(($file = readdir($dh)) !== false) {
+        if(is_dir($rootdir . ($dir?('/'.$dir):'') . '/' . $file)) {
+          if($file[0]!='.') {
+            $directoryinfo = (object) array('id' => ($dir?($dir.'/'):'').$file, 'title' => $file, 'icon' => 'oi oi-folder');
+            $directoryinfo->value = $this->getMOHFiles(($dir?($dir.'/'):'').$file, $rootdir);
+            $list[] = $directoryinfo;
+          }
+        } else {
+          $directoryinfo = (object) array('id' => ($dir?($dir.'/'):'').$file, 'title' => $file, 'icon' => 'oi oi-file');
+          $list[] = $directoryinfo;
+        }
+      }
+      closedir($dh);
+    }
+    usort($list, array($this, 'sortlist'));
+    return $list; 
+  }
+
+}
+?>

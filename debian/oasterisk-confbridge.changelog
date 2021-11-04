@@ -1,3 +1,479 @@
+<<<<<<< .mine
+oasterisk (0.9.14-r1264) unstable; urgency=medium
+
+  Фиксация изменений контекстного меню кромкости участников селектора
+  Исправление формулировки в меню
+
+ -- Ivan Batalin <director@oas.su>  Sun, 14 Feb 2021 10:08:22 +0500
+
+oasterisk (0.9.14-r1130) unstable; urgency=medium
+
+  Исправление детализации вызовов
+
+ -- Ivan Batalin <director@oas.su>  Thu, 15 Oct 2020 22:11:59 +0500
+
+oasterisk (0.9.14-r1123) unstable; urgency=medium
+
+  Разрешение использовать задержки
+
+ -- Ivan Batalin <director@oas.su>  Mon, 12 Oct 2020 16:34:35 +0500
+
+oasterisk (0.9.14-r1122) unstable; urgency=medium
+
+  Разрешение использовать # и * как доп номер
+
+ -- Ivan Batalin <director@oas.su>  Mon, 12 Oct 2020 16:33:11 +0500
+
+oasterisk (0.9.14-r1121) unstable; urgency=medium
+
+  Проверка завершения конференции
+
+ -- Ivan Batalin <director@oas.su>  Mon, 12 Oct 2020 13:31:41 +0500
+
+oasterisk (0.9.14-r1120) unstable; urgency=medium
+
+  Исправление красного колокольчика
+
+ -- Ivan Batalin <director@oas.su>  Mon, 12 Oct 2020 13:02:13 +0500
+
+oasterisk (0.9.14-r1110) unstable; urgency=medium
+
+  Изменение аутентификации конференц комнат
+
+ -- Ivan Batalin <director@oas.su>  Thu, 01 Oct 2020 13:49:48 +0500
+
+oasterisk (0.9.14-r953) unstable; urgency=medium
+
+  Поиск контактов по кнопке пригласить
+  Исправление проверки удаления файлов расписания в конф команатх
+
+ -- Ivan Batalin <director@oas.su>  Tue, 28 Jul 2020 14:21:31 +0500
+
+oasterisk (0.9.14-r904) unstable; urgency=medium
+
+  Небольшие исправления для ТН
+  Исправлена работа с переадресацией в адресной книге - расшифровки абонентов
+  Диалоговое окно всегда осуществляет поиск. На рефакторинг.
+
+ -- Ivan Batalin <director@oas.su>  Mon, 06 Jul 2020 12:07:25 +0500
+
+oasterisk (0.9.14-r787) unstable; urgency=medium
+
+  Исправление окна редактирования участника комнаты
+  Изменения в планировщике комнат
+
+ -- Ivan Batalin <director@oas.su>  Sun, 07 Jun 2020 16:13:23 +0500
+
+oasterisk (0.9.14-r771) unstable; urgency=medium
+
+  Изменения в модуле конференц-связи
+
+ -- Ivan Batalin <director@oas.su>  Mon, 01 Jun 2020 17:04:53 +0500
+
+oasterisk (0.9.14-r769) unstable; urgency=medium
+
+  Исправлене исходящих вызовов - CallerID
+
+ -- Ivan Batalin <director@oas.su>  Mon, 01 Jun 2020 08:57:51 +0500
+
+oasterisk (0.9.14-r765) unstable; urgency=medium
+
+  Переименованы названия аналитики
+
+ -- Ivan Batalin <director@oas.su>  Fri, 29 May 2020 10:03:08 +0500
+
+oasterisk (0.9.14-r764) unstable; urgency=medium
+
+  Изменен внешний вид таблички
+
+ -- Ivan Batalin <director@oas.su>  Fri, 29 May 2020 09:37:28 +0500
+
+oasterisk (0.9.14-r763) unstable; urgency=medium
+
+  Добавление таблиц в статистику
+
+ -- Ivan Batalin <director@oas.su>  Fri, 29 May 2020 07:35:47 +0500
+
+oasterisk (0.9.14-r759) unstable; urgency=medium
+
+  Добавлены расшифровки номеров в редакторе конференц-комнат
+  Групепировка группы "Прочие"
+
+ -- Ivan Batalin <director@oas.su>  Thu, 28 May 2020 14:12:16 +0500
+
+oasterisk (0.9.14-r756) unstable; urgency=medium
+
+  Группа "Прочие"
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 18:39:13 +0500
+
+oasterisk (0.9.14-r755) unstable; urgency=medium
+
+  Добавлена галочка - использовать в аналитике
+  Добавлена возможность активации комнаты за N секунд до автовызова
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 18:19:29 +0500
+
+oasterisk (0.9.14-r752) unstable; urgency=medium
+
+  Смена цветовой палитры с 6 на 20 цветов
+  Выделение групп на графике
+  Визуализация исходящих
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 17:03:50 +0500
+
+oasterisk (0.9.14-r751) unstable; urgency=medium
+
+  Исправление работы с массивами
+  Выделение контактов АК в селекторе при входящем звонке
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 15:26:38 +0500
+
+oasterisk (0.9.14-r750) unstable; urgency=medium
+
+  Группировка адресных книг в аналитике
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 13:36:09 +0500
+
+oasterisk (0.9.14-r748) unstable; urgency=medium
+
+  Диалоговые окна и кнопки
+
+ -- Ivan Batalin <director@oas.su>  Tue, 26 May 2020 17:15:12 +0500
+
+oasterisk (0.9.14-r747) unstable; urgency=medium
+
+  Цветоделение, перенос информации в заголовок графика, объединение периода в один общий, выделение комнат на графике
+
+ -- Ivan Batalin <director@oas.su>  Tue, 26 May 2020 11:13:06 +0500
+
+oasterisk (0.9.14-r744) unstable; urgency=medium
+
+  Добавлены склонения и общее число часов
+
+ -- Ivan Batalin <director@oas.su>  Mon, 25 May 2020 21:23:59 +0500
+
+oasterisk (0.9.14-r743) unstable; urgency=medium
+
+  Почасовая информация
+  Добавлена аналитика для конференц-комнат
+  Графики
+  Аналитика
+
+ -- Ivan Batalin <director@oas.su>  Mon, 25 May 2020 20:10:35 +0500
+
+oasterisk (0.9.14-r735) unstable; urgency=medium
+
+  Исправлена отмена расписания при переименовании комнат
+
+ -- Ivan Batalin <director@oas.su>  Fri, 22 May 2020 15:41:32 +0500
+
+oasterisk (0.9.14-r731) unstable; urgency=medium
+
+  Переработана кнопка пригласить
+
+ -- Ivan Batalin <director@oas.su>  Wed, 20 May 2020 19:54:28 +0500
+
+oasterisk (0.9.14-r730) unstable; urgency=medium
+
+  Раскрытие номеров адресной книги при визуализации конференции и вложенных адресных книгах
+
+ -- Ivan Batalin <director@oas.su>  Wed, 20 May 2020 18:33:49 +0500
+
+oasterisk (0.9.14-r728) unstable; urgency=medium
+
+  Исправление визуализации расписания
+
+ -- Ivan Batalin <director@oas.su>  Sun, 17 May 2020 20:04:02 +0500
+
+oasterisk (0.9.14-r711) unstable; urgency=medium
+
+  Работа диалоговых окон переведена на Async/Await возможно использование асинхронных коллбеков с контролем ожидания
+  Изменение адресной книги - поддержка генерации и проверки уникальности пинкода
+  Добавление списка адресных книг
+
+ -- Ivan Batalin <director@oas.su>  Wed, 13 May 2020 13:09:38 +0500
+
+||||||| .r1688
+oasterisk (0.9.14-r1130) unstable; urgency=medium
+
+  Исправление детализации вызовов
+
+ -- Ivan Batalin <director@oas.su>  Thu, 15 Oct 2020 22:11:59 +0500
+
+oasterisk (0.9.14-r1123) unstable; urgency=medium
+
+  Разрешение использовать задержки
+
+ -- Ivan Batalin <director@oas.su>  Mon, 12 Oct 2020 16:34:35 +0500
+
+oasterisk (0.9.14-r1122) unstable; urgency=medium
+
+  Разрешение использовать # и * как доп номер
+
+ -- Ivan Batalin <director@oas.su>  Mon, 12 Oct 2020 16:33:11 +0500
+
+oasterisk (0.9.14-r1121) unstable; urgency=medium
+
+  Проверка завершения конференции
+
+ -- Ivan Batalin <director@oas.su>  Mon, 12 Oct 2020 13:31:41 +0500
+
+oasterisk (0.9.14-r1120) unstable; urgency=medium
+
+  Исправление красного колокольчика
+
+ -- Ivan Batalin <director@oas.su>  Mon, 12 Oct 2020 13:02:13 +0500
+
+oasterisk (0.9.14-r1110) unstable; urgency=medium
+
+  Изменение аутентификации конференц комнат
+
+ -- Ivan Batalin <director@oas.su>  Thu, 01 Oct 2020 13:49:48 +0500
+
+oasterisk (0.9.14-r953) unstable; urgency=medium
+
+  Поиск контактов по кнопке пригласить
+  Исправление проверки удаления файлов расписания в конф команатх
+
+ -- Ivan Batalin <director@oas.su>  Tue, 28 Jul 2020 14:21:31 +0500
+
+oasterisk (0.9.14-r904) unstable; urgency=medium
+
+  Небольшие исправления для ТН
+  Исправлена работа с переадресацией в адресной книге - расшифровки абонентов
+  Диалоговое окно всегда осуществляет поиск. На рефакторинг.
+
+ -- Ivan Batalin <director@oas.su>  Mon, 06 Jul 2020 12:07:25 +0500
+
+oasterisk (0.9.14-r787) unstable; urgency=medium
+
+  Исправление окна редактирования участника комнаты
+  Изменения в планировщике комнат
+
+ -- Ivan Batalin <director@oas.su>  Sun, 07 Jun 2020 16:13:23 +0500
+
+oasterisk (0.9.14-r771) unstable; urgency=medium
+
+  Изменения в модуле конференц-связи
+
+ -- Ivan Batalin <director@oas.su>  Mon, 01 Jun 2020 17:04:53 +0500
+
+oasterisk (0.9.14-r769) unstable; urgency=medium
+
+  Исправлене исходящих вызовов - CallerID
+
+ -- Ivan Batalin <director@oas.su>  Mon, 01 Jun 2020 08:57:51 +0500
+
+oasterisk (0.9.14-r765) unstable; urgency=medium
+
+  Переименованы названия аналитики
+
+ -- Ivan Batalin <director@oas.su>  Fri, 29 May 2020 10:03:08 +0500
+
+oasterisk (0.9.14-r764) unstable; urgency=medium
+
+  Изменен внешний вид таблички
+
+ -- Ivan Batalin <director@oas.su>  Fri, 29 May 2020 09:37:28 +0500
+
+oasterisk (0.9.14-r763) unstable; urgency=medium
+
+  Добавление таблиц в статистику
+
+ -- Ivan Batalin <director@oas.su>  Fri, 29 May 2020 07:35:47 +0500
+
+oasterisk (0.9.14-r759) unstable; urgency=medium
+
+  Добавлены расшифровки номеров в редакторе конференц-комнат
+  Групепировка группы "Прочие"
+
+ -- Ivan Batalin <director@oas.su>  Thu, 28 May 2020 14:12:16 +0500
+
+oasterisk (0.9.14-r756) unstable; urgency=medium
+
+  Группа "Прочие"
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 18:39:13 +0500
+
+oasterisk (0.9.14-r755) unstable; urgency=medium
+
+  Добавлена галочка - использовать в аналитике
+  Добавлена возможность активации комнаты за N секунд до автовызова
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 18:19:29 +0500
+
+oasterisk (0.9.14-r752) unstable; urgency=medium
+
+  Смена цветовой палитры с 6 на 20 цветов
+  Выделение групп на графике
+  Визуализация исходящих
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 17:03:50 +0500
+
+oasterisk (0.9.14-r751) unstable; urgency=medium
+
+  Исправление работы с массивами
+  Выделение контактов АК в селекторе при входящем звонке
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 15:26:38 +0500
+
+oasterisk (0.9.14-r750) unstable; urgency=medium
+
+  Группировка адресных книг в аналитике
+
+ -- Ivan Batalin <director@oas.su>  Wed, 27 May 2020 13:36:09 +0500
+
+oasterisk (0.9.14-r748) unstable; urgency=medium
+
+  Диалоговые окна и кнопки
+
+ -- Ivan Batalin <director@oas.su>  Tue, 26 May 2020 17:15:12 +0500
+
+oasterisk (0.9.14-r747) unstable; urgency=medium
+
+  Цветоделение, перенос информации в заголовок графика, объединение периода в один общий, выделение комнат на графике
+
+ -- Ivan Batalin <director@oas.su>  Tue, 26 May 2020 11:13:06 +0500
+
+oasterisk (0.9.14-r744) unstable; urgency=medium
+
+  Добавлены склонения и общее число часов
+
+ -- Ivan Batalin <director@oas.su>  Mon, 25 May 2020 21:23:59 +0500
+
+oasterisk (0.9.14-r743) unstable; urgency=medium
+
+  Почасовая информация
+  Добавлена аналитика для конференц-комнат
+  Графики
+  Аналитика
+
+ -- Ivan Batalin <director@oas.su>  Mon, 25 May 2020 20:10:35 +0500
+
+oasterisk (0.9.14-r735) unstable; urgency=medium
+
+  Исправлена отмена расписания при переименовании комнат
+
+ -- Ivan Batalin <director@oas.su>  Fri, 22 May 2020 15:41:32 +0500
+
+oasterisk (0.9.14-r731) unstable; urgency=medium
+
+  Переработана кнопка пригласить
+
+ -- Ivan Batalin <director@oas.su>  Wed, 20 May 2020 19:54:28 +0500
+
+oasterisk (0.9.14-r730) unstable; urgency=medium
+
+  Раскрытие номеров адресной книги при визуализации конференции и вложенных адресных книгах
+
+ -- Ivan Batalin <director@oas.su>  Wed, 20 May 2020 18:33:49 +0500
+
+oasterisk (0.9.14-r728) unstable; urgency=medium
+
+  Исправление визуализации расписания
+
+ -- Ivan Batalin <director@oas.su>  Sun, 17 May 2020 20:04:02 +0500
+
+oasterisk (0.9.14-r711) unstable; urgency=medium
+
+  Работа диалоговых окон переведена на Async/Await возможно использование асинхронных коллбеков с контролем ожидания
+  Изменение адресной книги - поддержка генерации и проверки уникальности пинкода
+  Добавление списка адресных книг
+
+ -- Ivan Batalin <director@oas.su>  Wed, 13 May 2020 13:09:38 +0500
+
+=======
+>>>>>>> .r1688
+oasterisk (0.9.14-r705) unstable; urgency=medium
+
+  Добавлена подсистема конфигурации настроек конференц комнат в адресной книге
+
+ -- Ivan Batalin <director@oas.su>  Mon, 11 May 2020 12:24:44 +0500
+
+oasterisk (0.9.14) unstable; urgency=medium
+
+  * Завершение рефакторинга ядра на уровне моделей
+
+ -- Ivan Batalin <director@oas.su>  Sun, 10 May 2020 20:44:12 +0500
+
+oasterisk (0.9.13-r517) unstable; urgency=medium
+
+  Исправлено редактирование групп конференц комнат по заявке 2003001, объем 1.5 часа
+  Исправление добавления пользователей и групп по заявке 2003001
+  Закрытие заявки 2003001, суммарный обьем 3 часа.
+
+ -- Ivan Batalin <director@oas.su>  Thu, 26 Mar 2020 10:13:54 +0500
+
+oasterisk (0.9.13-r422) unstable; urgency=medium
+
+  * Confbridge time fix
+
+ -- Ivan Batalin <director@oas.su>  Tue, 31 Dec 2019 07:59:39 +0500
+
+oasterisk (0.9.13-r420) unstable; urgency=medium
+
+  * Confbridge hangup external clients fix
+
+ -- Ivan Batalin <director@oas.su>  Sun, 24 Nov 2019 13:07:43 +0500
+
+oasterisk (0.9.13-r415) unstable; urgency=medium
+
+  * Mysql CDR DateTime Fix
+  * CDR Confbridge consolidation filter fix
+
+ -- Ivan Batalin <director@oas.su>  Sun, 17 Nov 2019 20:40:18 +0500
+
+oasterisk (0.9.13-r413) unstable; urgency=medium
+
+  Moving from flat to tree space development
+  + Confbridge agi caching
+  + Added talking status support for asterisk confbridge>=13.21 module
+
+ -- Ivan Batalin <director@oas.su>  Sun, 17 Nov 2019 09:20:35 +0500
+
+oasterisk (0.9.13-r401) unstable; urgency=medium
+
+  + Finished release schedule
+  + Confbridge stop button
+  + Added time synchronisation for confbridge rooms
+  + Added seczones for dashboard panels
+  + Added schedule view - empty notify hint
+  + Added schedule preview
+  + Added reset/soft reschedule dialog
+  + Added reschedule room button
+  + Added notification when trying to start manual only room
+  + Added min/max limits to datetime picker widget
+  + Added label widget
+  + Added filter to logged in users
+  + Added autoselect active conference room in room monitor
+  * Small hangup fix
+  * Schedule preview
+  * Retest CallerID for incoming calls room filter
+  * NoWait for stop confbridge button patch
+  * List appearence
+  * Improved hangup all/selected users in confbridge when all calls canceled handling
+  * Fix room start when it is planned
+  * Fixed submenu on grouped users in confbridge
+  * Fixed role title naming
+  * Fixed logins list - check all active sessions
+  * Fixed list widget text positioning
+  * Fixed confbridge schedule at midnight
+  * Fix confbridge hangup button
+  * Filter multiline support
+  * Confbridhe kick users rewrite - speedup to 40-60% of early version
+  * Confbridge parallel hangup
+  * Confbridge new hangup CDR approvement
+  * Changed hangup to all participants by two stages - collect info and send hangup event without wait for result
+  * CDR seczones filter fixup
+  * CDR added connected line for confbridge
+  * Added global regex support
+  * Added dynamic hint changes
+  * Added check for empty entity id
+  * Added adaptive columns in list widget
+
+ -- Ivan Batalin <director@oas.su>  Tue, 29 Oct 2019 20:46:33 +0500
+
 oasterisk (0.9.13-r365) unstable; urgency=medium
 
   * Confbridge CDR filter fix

@@ -1,26 +1,17 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace codec;
 
-namespace core\codec\lpc10;
+class lpc10 extends \module\Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['codec']['lpc10'])&&$modules['codec']['lpc10']['loaded'];
+    $result &= self::checkModule('format', 'lpc10', true);
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'LPC10', "class" => 'lpc10', "codec" => new self());
+  public static function info() {
+    $result = (object) array("title" => 'LPC10', "name" => 'lpc10');
     return $result;
   }
 

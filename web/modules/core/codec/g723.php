@@ -1,80 +1,18 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace codec;
 
-namespace core\codec\g723;
+class g723 extends \module\Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['g723'])&&$modules['format']['g723']['loaded'];
+    $result &= self::checkModule('format', 'g723', true);
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'G.723.1', "class" => 'g723', "codec" => new self());
+  public static function info() {
+    $result = (object) array("title" => 'G.723.1', "name" => 'g723');
     return $result;
-  }
-
-  public function getProp() {
-    $props = array();
-    $reader = new \Piwik\Ini\IniReader();
-    $data = $reader->readFile('/etc/asterisk/codecs.conf');
-    $propinfo = array();
-    if(isset($data['g723'])) $propinfo = $data['g723'];
-    else if(isset($data['plc'])) $propinfo = $data['plc'];
-    foreach($propinfo as $k => $v) {
-      $props[] = array("id" => $k, "value" => $v);
-    }
-    return $props;
-  }
-
-  public function setProp($props) {
-    $reader = new \Piwik\Ini\IniReader();
-    $writer = new \Piwik\Ini\IniWriter();
-    try {
-      $data = $reader->readFile('/etc/asterisk/codecs.conf');
-    } catch(\Exception $e) {
-      $data = array();
-    }
-    try {
-      $writer->comments = $reader->readComments('/etc/asterisk/codecs.conf');
-    } catch(\Exception $e) {
-    }
-    if(isset($data['g723'])) $data['g723']=array();
-    foreach($props as $prop) {
-      $data['g723'][$prop['id']]=$prop['value'];
-    }
-    try {
-      umask(002);
-      $writer->writeToFile('/etc/asterisk/codecs.conf', $data);
-    } catch(\Exception $e) {
-      return false;
-    }
-    return true;
-  }
-
-  public function render() {
-    return sprintf('
-         <div class="form-group row">
-          <div class="col">
-           <label class="custom-control custom-checkbox">
-            <input type="checkbox" class="custom-control-input" id="genericplc" checked>
-            <span class="custom-control-label">Использовать программное кодирование
-             <span class="badge badge-pill badge-info" data-toggle="popover" data-placement="top" title="Программное кодирование" data-content="Включает использование программного кодировния PLC данных аудио-кодека в случае отсутствия аппаратной поддержки, по умолчанию Включено." data-trigger="hover" data-html=true>?</span>
-            </span>
-           </label>
-          </div>
-         </div>
-    ');
   }
 
 }

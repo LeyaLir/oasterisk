@@ -9,13 +9,13 @@
     <link rel="stylesheet" href="/css/bootstrap.min.css">
     <!-- jQuery first, then Tether, then Bootstrap JS. -->
     <link href="/css/signin.css" rel="stylesheet">
+    <script src="/js/asterisk.js"></script>
     <script src="/js/jquery.min.js"></script>
     <script src="/js/tether.min.js"></script>
     <script src="/js/bootstrap.min.js"></script>
-    <script src="/js/ie10-viewport-bug-workaround.js"></script>
     <script>
       function login(form) {
-        $.getJSON('/',{json: 'login', login: $(form).find('#inputLogin').val(), passwd: $(form).find('#inputPassword').val()}).done(function(data) {
+        postRPCJson('/?json=login', {login: form.querySelector('#inputLogin').value, passwd: form.querySelector('#inputPassword').value}).done(function(data) {
           location.reload();
         });
         return false;

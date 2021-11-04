@@ -1,210 +1,131 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace confbridge;
 
-namespace confbridge\views\settings\roomprofiles\menu;
+class MenuSettings extends \view\View {
 
-class Module {
-
-  public static function getValue(&$array, $key, $default) {
-    if(isset($array[$key])) return $array[$key];
-    return $default;
+  public static function getLocation() {
+    return 'settings/roomprofiles/menu';
   }
 
-  public static function setValue(&$array, $key, $value) {
-    if(isset($array[$key])&&($value==="")) unset($array[$key]);
-    if($value!=='') $array[$key] = $value;
-    if(count($array)==0) return false;
-    return true;
+  public static function getMenu() {
+    return (object) array('name' => 'Профили меню', 'prio' => 3, 'icon' => 'oi oi-menu');
   }
 
-  public static function setSectionValue(&$array, $section, $key, $value) {
-    if(isset($array[$section])) {
-      if(!self::setValue($array[$section],$key,$value)&&(count($array[$section])==0)) unset($array[$section]);
-    }
-  }
-
-  public function register() {
-    $result = array("path" => 'settings/roomprofiles/menu', "menu" => array('Профили меню', 3, "oi oi-menu"), "namespace" => 'confbridge/roomprofile');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function check() {
     $result = true;
-    $result &= checkPriv('settings_reader');
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'Профили меню', "class" => 'menu', "room" => new self(), "zoneclass" => 'confbridge_profile');
-    return $result;
-  }
-
-  public static function &_getObjects() {
-    $reader = new \Piwik\Ini\IniReader();
-    $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-    $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
+  public static function getObjects() {
+    $ini = self::getINI('/etc/asterisk/confbridge.conf');
     $profiles=array();
-    foreach($data as $k => $v) {
-      if(isset($v['type'])&&($v['type']=='menu')) {
-        $profile=array();
-        $profile['id'] = $k;
-        $profile['text'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
+    foreach($ini as $k => $v) {
+      if(isset($v->type)&&($v->type=='menu')) {
+        $profile=new \stdClass();
+        $profile->id = $k;
+        $profile->text = empty($v->getComment())?$k:$v->getComment();
         $profiles[]=$profile;
       }
     }
     return $profiles;
   }
 
-  public function getObjects() {
-    return self::_getObjects();
-  }
-
-  public function json() {
-    global $permissions;
-    $zonesmodule=getModuleByNameSpace('core/seczones');
-    if($zonesmodule) $zonesmodule->getCurrentSeczones();
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $result = new \stdClass();
+    switch($request) {
       case "menu-profiles": {
-        $result['profiles'] = array();
-        $profiles=self::_getObjects();
+        $returnData = array();
+        $profiles=self::getObjects();
         foreach($profiles as $profile) {
-          if(checkEffectivePriv('confbridge_profile', $profile['id'], 'settings_reader')) $result['profiles'][]=array('id' => $profile['id'], 'title' => $profile['text']);
+          if(self::checkEffectivePriv('confbridge_profile', $profile->id, 'settings_reader')) $returnData[] = (object) array('id' => $profile->id, 'title' => $profile->text);
         }
+        $result = self::returnResult($returnData);
       } break;
       case "menu-profile": {
-        if(isset($_GET['menu'])&&checkEffectivePriv('confbridge_profile', $_GET['menu'], 'settings_reader')) {
-          $profile = array();
-          $reader = new \Piwik\Ini\IniReader();
-          $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-          $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-          if(isset($data[$_GET['menu']])) {
-            $k = $_GET['menu'];
-            $v = $data[$k];
-            if(isset($v['type'])&&($v['type']=='menu')) {
-              $profile['id'] = $k;
-              $profile['title'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
-              $profile['actions'] = array();
+        if(isset($request_data->menu)&&self::checkEffectivePriv('confbridge_profile', $request_data->menu, 'settings_reader')) {
+          $profile = new \stdClass();
+          $ini = self::getINI('/etc/asterisk/confbridge.conf');
+          $menu = $request_data->menu;
+          if(isset($ini->$menu)) {
+            $v = $ini->$menu;
+            if(isset($v->type)&&($v->type == 'menu')) {
+              $profile->id = $menu;
+              $profile->title = empty($v->getComment())?$menu:$v->getComment();
+              $profile->actions = array();
               foreach($v as $dtmf => $action) {
-                $data='';
-                if(preg_match('/(.*)\((.*)\)/',$action,$match)) {
-                  $action=$match[1];
-                  $data=$match[2];
-                }
-                if($dtmf!='type') $profile['actions'][] = array('dtmf' => $dtmf, 'action' => $action, 'data' => $data);
+                if($dtmf!=='type') $profile->actions[] = (string)$dtmf.'='.((string) $action);
               }
-              if($zonesmodule&&empty($permissions['zones'])) {
-                $profile['zones']=$zonesmodule->getObjectSeczones('confbridge_profile', $k);
-              }
-              $profile['readonly']=!checkEffectivePriv('confbridge_profile', $k, 'settings_writer');
-              $result=$profile;
+              $profile->readonly = !self::checkEffectivePriv('confbridge_profile', $menu, 'settings_writer');
+              $result=self::returnResult($profile);
             }
           }
         }
       } break;
       case "set-menu-profile": {
-        if(isset($_GET['id'])&&checkEffectivePriv('confbridge_profile', $_GET['id'], 'settings_writer')) {
-          $reader = new \Piwik\Ini\IniReader();
-          $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-          $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-          $writer = new \Piwik\Ini\IniWriter();
-          if(isset($_GET['orig_id'])&&($_GET['orig_id']!='')&&($_GET['orig_id']!=$_GET['id'])) {
-            if(isset($data[$_GET['id']])) {
-              $result['profile_id']=';exists';
+        if(isset($request_data->orig_id)&&self::checkEffectivePriv('confbridge_profile', $request_data->orig_id, 'settings_writer')) {
+          $ini = self::getINI('/etc/asterisk/confbridge.conf');
+          $id = $request_data->id;
+          if(isset($request_data->orig_id)&&($request_data->orig_id != '')&&($request_data->orig_id != $request_data->id)) {
+            $orig_id = $request_data->orig_id;
+            if(isset($ini->$id)) {
+              $result=self::returnError('danger', "Профиль с таким иденификатором уже существует");
               break;
             }
-            if($zonesmodule&&empty($permissions['zones'])) {
-              foreach($zonesmodule->getObjectSeczones('confbridge_profile', $_GET['orig_id']) as $zone) {
-                 $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $_GET['orig_id']);
-              }
-            }
-            if(isset($data[$_GET['orig_id']]))
-              unset($data[$_GET['orig_id']]);
+            if(isset($ini->$orig_id))
+              unset($ini->$orig_id);
           }
-          if((!isset($_GET['orig_id']))||$_GET['orig_id']=='') {
-            if(isset($data[$_GET['id']])) {
-              $result['profile_id']=';exists';
+          if((!isset($request_data->orig_id)) || $request_data->orig_id=='') {
+            if(isset($ini->$id)) {
+              $result=self::returnError('danger', "Профиль с таким иденификатором уже существует");
               break;
             }
-            if($zonesmodule&&!empty($permissions['zones'])) {
-              $eprivs = $zonesmodule->getCurrentPrivs('confbridge_profile', $_GET['id']);
-              $zone = isset($eprivs['settings_writer'])?$eprivs['settings_writer']:false;
-              if(!$zone) $zone = isset($eprivs['settings_reader'])?$eprivs['settings_reader']:false;
-              if($zone) {
-                $zonesmodule->addSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
-              } else {
-                $result['profile_id']=';deny';
-                break;
-              }
-            }
           }
-          $data[$_GET['id']]=array();
-          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&empty($permissions['zones']))) {
-            $zones = $zonesmodule->getObjectSeczones('confbridge_profile', $_GET['id']);
-            foreach($zones as $zone) {
-              $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
-            }
-            if(isset($_GET['zones'])) foreach($_GET['zones'] as $zone) {
-              $zonesmodule->addSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
-            }
-          }
-          self::setSectionValue($data, $_GET['id'], 'type', 'menu');
-          foreach($_GET['actions'] as $action) {
-            if($action['data']!='') {
-              self::setSectionValue($data, $_GET['id'], $action['dtmf'], $action['action'].'('.$action['data'].')');
+          unset($ini->$id);
+          $ini->$id->type = 'menu';
+          foreach($request_data->actions as $action) {
+            $dtmf = (string) $action->dtmf;
+            if($action->data!='') {
+              $ini->$id->$dtmf = $action->action.'('.$action->data.')';
             } else {
-              self::setSectionValue($data, $_GET['id'], $action['dtmf'], $action['action']);
+              $ini->$id->$dtmf = $action->action;
             }
           }
-          $comments[$_GET['id']][';title'] = $_GET['title'];
-          $writer->comments=$comments;
-          file_put_contents('/etc/asterisk/confbridge.conf', $writer->writeToString($data));
-          $confmodule = null;
-          foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+          $ini->$id->setComment($request_data->title);
+          $ini->save();
+          $confmodule = new \confbridge\ConfbridgeModule();
           if($confmodule&&$confmodule->configReload()) {
-            $result['profile_id']=$_GET['id'];
+            $result=self::returnSuccess();
           }
         }
       } break;
       case "remove-menu-profile": {
-        if(isset($_GET['id'])&&checkEffectivePriv('confbridge_profile', $_GET['id'], 'settings_writer')) {
-          $result['profile_id']='';
-          $reader = new \Piwik\Ini\IniReader();
-          $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-          if(isset($data[$_GET['id']])) {
-            $v = $data[$_GET['id']];
-            if(isset($v['type'])&&($v['type']=='menu')) {
-              if($zonesmodule) {
-                foreach($zonesmodule->getObjectSeczones('confbridge_profile', $_GET['id']) as $zone) {
-                  $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
-                }
-              }
-              unset($data[$_GET['id']]);
-              $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-              $writer = new \Piwik\Ini\IniWriter();
-              $writer->comments=$comments;
-              file_put_contents('/etc/asterisk/confbridge.conf', $writer->writeToString($data));
-              $confmodule = null;
-              foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        if(isset($request_data->id)&&self::checkPriv('settings_writer')) {
+          $result = self::returnError('danger', 'Невозможно удалить профиль меню');
+          $ini = self::getINI('/etc/asterisk/confbridge.conf');
+          $id = $request_data->id;
+          if(isset($ini->$id)) {
+            $v = $ini->$id;
+            if(isset($v->type)&&($v->type == 'menu')) {
+              unset($ini->$id);
+              $ini->save();
+              $confmodule = new \confbridge\ConfbridgeModule();
               if($confmodule&&$confmodule->configReload()) {
-                $result['profile_id']='';
+                $result = self::returnSuccess('Профиль меню успешно удален');
               }
             }
           }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
     }
     return $result;
   }
 
-  public function scripts() {
-    global $permissions;
-    global $location;
+  public function implementation() {
     ?>
       <script>
       widgets.confmenu=class confmenuWidget extends baseWidget {
@@ -565,37 +486,37 @@ class Module {
       var card=null;
       var menu_profile_id='';
       function updateMenus() {
-        $.getJSON('/<?=$location?>',{json: 'menu-profiles'}).done(function(data) {
+        this.sendRequest('menu-profiles').success(function(data) {
           var hasactive=false;
           var items=[];
-          if(data.profiles.length) {
-            for(var i = 0; i < data.profiles.length; i++) {
-              if(data.profiles[i].id==menu_profile_id) hasactive=true;
-              items.push({id: data.profiles[i].id, title: (data.profiles[i].title!='')?data.profiles[i].title:data.profiles[i].id, active: data.profiles[i].id==menu_profile_id});
+          if(data.length) {
+            for(var i = 0; i < data.length; i++) {
+              if(data[i].id==menu_profile_id) hasactive=true;
+              items.push({id: data[i].id, title: (data[i].title!='')?data[i].title:data[i].id, active: data[i].id==menu_profile_id});
             }
           };
-          rightsidebar_set('#sidebarRightCollapse', items);
+          rightsidebar_set(items);
           if(!hasactive) {
             card.hide();
-            window.history.pushState(menu_profile_id, $('title').html(), '/<?=$location?>');
+            window.history.pushState(menu_profile_id, $('title').html(), '/'+urilocation);
             menu_profile_id='';
             sidebar_apply(null);
-            rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
-            if(data.profiles.length>0) loadMenu(data.profiles[0].id);
+            rightsidebar_init(null, sbadd, sbselect);
+            if(data.length>0) loadMenu(data[0].id);
           } else {
             sidebar_apply(sbapply);
-            rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
+            rightsidebar_init(sbdel, sbadd, sbselect);
             loadMenu(menu_profile_id);
           }
         });
       }
 
       function loadMenu(profile_id) {
-        $.getJSON('/<?=$location?>',{json: 'menu-profile', menu: profile_id}).done(function(data) {
+        this.sendRequest('menu-profile', {menu: profile_id}).success(function(data) {
             if(data.id==profile_id) {
               menu_profile_id=data.id;
-              rightsidebar_activate('#sidebarRightCollapse', menu_profile_id);
-              rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
+              rightsidebar_activate(menu_profile_id);
+              rightsidebar_init(sbdel, sbadd, sbselect);
               data.name=data.id;
               data.desc=data.title;
               card.setValue(data);
@@ -611,17 +532,10 @@ class Module {
         data.id = data.name;
         data.orig_id = menu_profile_id;
         data.title = data.desc;
-        data.json='set-menu-profile';
-        $.getJSON('/<?=$location?>', data).done(function(data) {
-          if(data.profile_id[0]==';') {
-            switch(data.profile_id) {
-              case ";exists": showalert('danger','Профиль с таким идентификатором уже существует'); break;
-            }
-          } else {
-            showalert('success','Профиль меню конференц-комнаты успешно изменен');
-            menu_profile_id=data.profile_id;
-            updateMenus();
-          }
+        this.sendRequest('set-menu-profile', data).success(function() {
+          menu_profile_id=data.id;
+          updateMenus();
+          return true;
         });
       }
 
@@ -657,22 +571,22 @@ class Module {
 
       function addMenu() {
         menu_profile_id='';
-        rightsidebar_activate('#sidebarRightCollapse', null);
+        rightsidebar_activate(null);
         card.setValue({name: 'custom_menu', desc: 'Произвольное меню', actions: []});
         card.show();
         sidebar_apply(sbapply);
-        rightsidebar_init('#sidebarRightCollapse', null, null, sbselect);
+        rightsidebar_init(null, null, sbselect);
       }
 
       function removeMenu() {
         showdialog('Удаление профиля','Вы уверены что действительно хотите удалить профиль меню участника?',"error",['Yes','No'],function(e) {
           if(e=='Yes') {
             var data = {};
-            data.json = 'remove-menu-profile';
             data.id = menu_profile_id;
-            $.getJSON('/<?=$location?>', data).done(function(data) {
+            this.sendRequest('remove-menu-profile', data).success(function(data) {
               menu_profile_id='';
               updateMenus();
+              return true;
             });
           }
         });
@@ -687,7 +601,7 @@ class Module {
       }
 
 <?php
-  if(checkPriv('settings_writer')) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbadd(e) {
@@ -711,25 +625,12 @@ class Module {
 
       $(function () {
         var items=[];
-        rightsidebar_set('#sidebarRightCollapse', items);
-        rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
+        rightsidebar_set(items);
+        rightsidebar_init(null, sbadd, sbselect);
         sidebar_apply(null);
         card = new widgets.section(rootcontent,null);
         obj = new widgets.input(card, {id: 'name', pattern: '[a-zA-Z0-9_-]+'}, "Идентификатор меню");
         obj = new widgets.input(card, {id: 'desc'}, "Наименование меню");
-<?php
-        if(getModuleByPath('settings/security/seczones')) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
-          if($zonesmodule) $zonesmodule->getCurrentSeczones();
-          if($zonesmodule&&empty($permissions['zones'])) {
-            printf('var values = [];');
-            foreach($zonesmodule->getSeczones() as $zone => $name) {
-              printf('values.push({id: "%s", text: "%s"});', $zone, $name);
-            }
-            printf('obj = new widgets.collection(card, {id: "zones", value: values}, "Зоны безопасности");');
-          }
-        }
-?>
         obj = new widgets.confmenu(card, {id: 'actions', sound_data: sound_data, context_data: context_data}, "Пункты меню", "Укажите последовательность DTMF кодов для вызова пункта меню");
         card.hide();
         updateMenus();

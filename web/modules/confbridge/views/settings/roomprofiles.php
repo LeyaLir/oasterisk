@@ -1,60 +1,64 @@
 <?php
 
-namespace confbridge\views\settings\roomprofiles;
+namespace confbridge;
 
-class Module {
+class RoomProfilesSettings extends \view\Menu implements \module\IJSON {
 
-  public function register() {
-    $result = array("path" => 'settings/roomprofiles', "menu" => array("Профили конф.-комнат", 6, "oi oi-layers"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/roomprofiles';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return (object) array('name' => 'Профили конф.-комнат', 'prio' => 6, 'icon' => 'oi oi-layers');
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
-  public function json() {
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $result = new \stdClass();
+    switch($request) {
       case "get-sounds": {
-        $sounds=getModuleByNameSpace('core/sounds');
-        $result['sounds']=array();
+        $sounds=new \core\Sounds();
+        $sounddata=array();
         foreach($sounds->get() as $v => $dummy) {
-          $result['sounds'][] = array('id' => $v, 'text' => $v);
+          $sounddata[] = (object) array('id' => $v, 'text' => $v);
         }
+        $result = self::returnResult($sounddata);
       } break;
       case "get-contexts": {
-        $dialplan=getModuleByNameSpace('core/dialplan');
-        $result['contexts']=array();
+        $dialplan=new \core\Dialplan();
+        $contexts=array();
         foreach($dialplan->getContexts() as $v) {
-          $result['contexts'][] = array('id' => $v['id'], 'text' => $v['title']);
+          $contexts[] = (object) array('id' => $v->id, 'text' => $v->title);
         }
+        $result = self::returnResult($contexts);
       } break;
     }
     return $result;
   }
 
-  public function scripts() {
-    global $location;
+  public function implementation() {
     ?>
     <script>
       var sound_data = [];
       var context_data = [];
 
       $(function () {
-        $.getJSON('/<?=$location?>',{json: 'get-sounds'}).done(function(sounds) {
+        this.sendRequest('get-sounds').success(function(sounds) {
           sound_data.splice(0);
           sound_data.push.apply(sound_data,{id: '', text: 'Не указано'});
-          sound_data.push.apply(sound_data,sounds.sounds);
+          sound_data.push.apply(sound_data,sounds);
+          return false;
         });
-        $.getJSON('/<?=$location?>',{json: 'get-contexts'}).done(function(contexts) {
+        this.sendRequest('get-contexts').success(function(contexts) {
           context_data.splice(0);
-          context_data.push.apply(context_data,contexts.contexts);
+          context_data.push.apply(context_data,contexts);
+          return false;
         });
         $('[data-toggle="tooltip"]').tooltip();
         $('[data-toggle="popover"]').popover();

@@ -1,3 +1,25 @@
+oasterisk (0.9.14) unstable; urgency=medium
+
+  * Завершение рефакторинга ядра на уровне моделей
+
+ -- Ivan Batalin <director@oas.su>  Sun, 10 May 2020 20:44:12 +0500
+
+oasterisk (0.9.13-r516) unstable; urgency=medium
+
+  Moving from flat to tree space development
+  Исправление добавления пользователей и групп по заявке 2003001
+
+ -- Ivan Batalin <director@oas.su>  Thu, 26 Mar 2020 10:13:54 +0500
+
+oasterisk (0.9.13-r395) unstable; urgency=medium
+
+  + Added seczones for dashboard panels
+  + Added filter to logged in users
+  * Jouurnal showing only current date by default
+  * Added check for empty entity id
+
+ -- Ivan Batalin <director@oas.su>  Tue, 29 Oct 2019 20:46:33 +0500
+
 oasterisk (0.9.13-r355) unstable; urgency=medium
 
   * CDR views datetime pickers min/max date refresh fix

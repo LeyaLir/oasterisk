@@ -1,117 +1,103 @@
 <?php
 
-namespace confbridge\views\settings\rooms;
+namespace confbridge;
 
-class Module {
+class RoomsSettings extends \view\Menu implements \module\IJSON {
 
-  public function register() {
-    $result = array("path" => 'settings/rooms', "menu" => array("Конференц-комнаты", 6, "oi oi-people"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/rooms';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return (object) array('name' => 'Конференц-комнаты', 'prio' => 6, 'icon' => 'oi oi-people');
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkLicense('oasterisk-confbridge');
     return $result;
   }
 
-  public function json() {
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $result = new \stdClass();
+    switch($request) {
       case "get-sounds": {
-        $sounds=getModuleByNameSpace('core/sounds');
-        $result['sounds']=array();
+        $sounds=new \core\Sounds();
+        $sounddata=array();
         foreach($sounds->get() as $v => $dummy) {
-          $result['sounds'][] = array('id' => $v, 'text' => $v);
+          $sounddata[] = (object) array('id' => $v, 'text' => $v);
         }
+        $result = self::returnResult($sounddata);
       } break;
       case "get-contexts": {
-        $dialplan=getModuleByNameSpace('core/dialplan');
-        $result['contexts']=array();
+        $dialplan=new \core\Dialplan();
+        $contexts=array();
         foreach($dialplan->getContexts() as $v) {
-          $result['contexts'][] = array('id' => $v['id'], 'text' => $v['title']);
+          $contexts[] = (object) array('id' => $v->id, 'text' => $v->title);
         }
+        $result = self::returnResult($contexts);
       } break;
       case "user-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/user']->json();
+        $module = new \confbridge\UserSettings();
+        $result=$module->json($request, $request_data);
       } break;
       case "menu-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/menu']->json();
+        $module = new \confbridge\MenuSettings();
+        $result=$module->json($request, $request_data);
       } break;
       case "room-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/room']->json();
+        $module = new \confbridge\RoomSettings();
+        $result=$module->json($request, $request_data);
       } break;
       case "users": {
-        $result = array();
-        $result['users'] = getAsteriskUsers();
-        return $result;
-      }
+        $result =self::returnResult(self::getAsteriskPeers());
+      } break;
+      case "contact-property": {
+        if(isset($request_data->id)) {
+          $contactinfo = new ConfbridgeProperty($request_data->id);
+          $result = self::returnResult($contactinfo->getProperties());
+        } else {
+          $result = self::returnError('warning', 'Идентификатор контакта не указан');
+        }
+      } break;
     }
     return $result;
   }
 
-  public function scripts() {
-    global $permissions;
-    global $location;
+  public function implementation() {
     ?>
     <script>
       var userdialog = null;
       var sound_data = [];
       var context_data = [];
+      var room_profiles = [];
       var user_profiles = [];
-
-      var sound_select2 = {theme: "bootstrap", minimumInputLength: 1, ajax: {
-          transport: function(params, success, failure) {
-            var items = sound_data;
-            // fitering if params.data.q available
-            if (params.data && params.data.q) {
-                items = items.filter(function(item) {
-                    return new RegExp(params.data.q).test(item.text);
-                });
-            }
-            var promise = new Promise(function(resolve, reject) {
-                resolve({results: items});
-            });
-            promise.then(success);
-            promise.catch(failure);
-          },
-          dropdownAutoWidth: true
-        }};
-
-      var context_select2 = {theme: "bootstrap", minimumInputLength: 1, ajax: {
-          transport: function(params, success, failure) {
-            var items = context_data;
-            // fitering if params.data.q available
-            if (params.data && params.data.q) {
-                items = items.filter(function(item) {
-                    return new RegExp(params.data.q).test(item.text);
-                });
-            }
-            var promise = new Promise(function(resolve, reject) {
-                resolve({results: items});
-            });
-            promise.then(success);
-            promise.catch(failure);
-          },
-          dropdownAutoWidth: true
-        }};
+      var menu_profiles = [];
 
       $(function () {
-        $.getJSON('/<?=$location?>',{json: 'get-sounds'}).done(function(sounds) {
+        this.sendRequest('get-sounds').success(function(sounds) {
           sound_data.splice(0);
           sound_data.push.apply(sound_data,{id: '', text: 'Не указано'});
-          sound_data.push.apply(sound_data,sounds.sounds);
+          sound_data.push.apply(sound_data,sounds);
+          return false;
         });
-        $.getJSON('/<?=$location?>',{json: 'get-contexts'}).done(function(contexts) {
+        this.sendRequest('get-contexts').success(function(contexts) {
           context_data.splice(0);
-          context_data.push.apply(context_data,contexts.contexts);
+          context_data.push.apply(context_data,contexts);
+          return false;
         });
+        this.sendRequest('room-profiles').success(function(data) {
+          room_profiles = data;
+          return false
+        });
+        this.sendRequest('menu-profiles').success(function(data) {
+          menu_profiles = data;
+        });
+        this.sendRequest('user-profiles').success(function(data) {
+          user_profiles = data;
+        });
+
         $('[data-toggle="tooltip"]').tooltip();
         $('[data-toggle="popover"]').popover();
         userdialog = new widgets.dialog(rootcontent, {}, "Добавление постоянного участника");
@@ -210,8 +196,8 @@ class Module {
 
       function dialogShow(sender) {
         users = [];
-        $.getJSON('/<?=$location?>?json=users').done(function(data) {
-          users=data.users;
+        this.sendRequest('users').success(function(data) {
+          users=data;
           if(users.length>0) {
             var type=localStorage.getItem("confbridge-usertype");
             var found=false;
@@ -222,30 +208,25 @@ class Module {
               }
             }
             if(!found) type=users[0].type;
-            dialogSetUsers(sender, type, sender.data.chan);
           }
+          dialogSetUsers(sender, type, sender.data.chan);
         });
-        $.getJSON('/<?=$location?>',{json: 'menu-profiles'}).done(function(data) {
-          if(data.profiles.length) {
-            var profile=sender.getValue().menu;
-            var profiles=[];
-            for(var i = 0; i < data.profiles.length; i++) {
-              profiles.push({id: data.profiles[i].id, text: data.profiles[i].title, checked: (data.profiles[i].id==profile)});
-            }
-            sender.setValue({menu: {value: profiles, clean: true}});
+        if(menu_profiles.length) {
+          var profile=sender.getValue().menu;
+          var profiles=[];
+          for(var i = 0; i < menu_profiles.length; i++) {
+            profiles.push({id: menu_profiles[i].id, text: menu_profiles[i].title, checked: (menu_profiles[i].id==profile)});
           }
-        });
-        $.getJSON('/<?=$location?>',{json: 'user-profiles'}).done(function(data) {
-          user_profiles = data.profiles;
-          if(data.profiles.length) {
-            var profile=sender.getValue().profile;
-            var profiles=[];
-            for(var i = 0; i < data.profiles.length; i++) {
-              profiles.push({id: data.profiles[i].id, text: data.profiles[i].title, checked: (data.profiles[i].id==profile)});
-            }
-            sender.setValue({profile: {value: profiles, clean: true}});
+          sender.setValue({menu: {value: profiles, clean: true}});
+        }
+        if(user_profiles.length) {
+          var profile=sender.getValue().profile;
+          var profiles=[];
+          for(var i = 0; i < user_profiles.length; i++) {
+            profiles.push({id: user_profiles[i].id, text: user_profiles[i].title, checked: (user_profiles[i].id==profile)});
           }
-        });
+          sender.setValue({profile: {value: profiles, clean: true}});
+        }
         return true;
       }
 
@@ -283,8 +264,30 @@ class Module {
       }
 
       function dialogChannelChange(sender) {
-        userdialog.setValue({callerid: ''});
-        dialogSetUser(userdialog,sender.getValue());
+        var user = {type: '', login: sender.getValue()};
+        let chandata = userdialog.data.chan.split('/');
+        if(chandata[1] != user.login) {
+          userdialog.setValue({callerid: ''});
+          for(var i = 0; i < users.length; i++) {
+            if(users[i].login == user.login) {
+              user=users[i];
+              break;
+            }
+          }
+          userdialog.data.chan =  user.type+'/'+user.login;
+          if(user.type == 'Local') {
+            this.sendRequest('contact-property', {id: user.login}).success(function(data) {
+              let values = {};
+              if(data.pincode != "") values.pin = data.pincode; else values.pin='';
+              if(data.retries != "") values.retries = data.retries; else values.retries='2';
+              if(data.dialtimeout != "") values.timeout = data.dialtimeout; else values.timeout='10';
+              if(data.retrydelay != "") values.retry = data.retrydelay; else values.retry='5';
+              if(data.calldelay != "") values.delay = data.calldelay; else values.delay='0';
+              userdialog.setValue(values);
+            });
+          }
+          dialogSetUser(userdialog,sender.getValue());
+        }
         return true;
       }
 
@@ -309,21 +312,38 @@ class Module {
         for(var i=0; i<chans.length; i++) {
           channels.push({id: chans[i], text: chans[i], checked: (type==chans[i])});
         }
+        if(channels.length==0) {
+          channels.push({id: type, text: type, checked: true});
+        }
+        if(chanusers.length==0) {
+          chanusers.push({id: user, text: user, checked: true});
+        }
         localStorage.setItem("confbridge-usertype", type);
+        if(user == '') {
+          user = chanusers[0].id;
+          chanusers[0].checked = true;
+        }
         dialog.setValue({chantype: {clean: true, value: channels}, chan: {clean: true, value: chanusers}, trunknum: trunknum});
         dialogSetUser(dialog, user);
+        if(chan=='') {
+          dialogChannelChange(dialog.content.querySelector('#chan').widget);
+        }
       }
 
-      function dialogSetUser(dialog, user) {
+      function dialogSetUser(dialog, auser) {
         var data=dialog.getValue();
         var trunkNumber = data.trunknum;
         var extendNumber = data.extnum;
         var extendNumberDelay = data.extendelay;
         var callerId = '';
-        var user = [];
+        var user = {};
         for (var i = 0; i < users.length; i++) {
-          if (users[i].login == data.chan) user=users[i];
+          if((users[i].login == data.chan)||(users[i].login == auser)) {
+            user=users[i];
+            break;
+          } 
         }
+        if(typeof user.mode == 'undefined') user.mode=(trunkNumber=='')?'peer':'trunk';
         callerId=String(user.name).trim();
         if((callerId!=data.callerid)&&(data.callerid!='')) callerId=data.callerid;
         if(user.mode==='peer') {
@@ -346,7 +366,7 @@ class Module {
         userdialog.setLabel('Добавление постоянного участника');
         userdialog.savebtn.setLabel('Добавить');
         userdialog.data.id='';
-        userdialog.setValue({pin: '', callerid: '', profile: 'default-user', menu: 'default-menu', delay: 0, retries: 2, retry: 5, timeout: 10, auto: false, chan: '', extnum: '', trubknum: '', extdelay: 5});
+        userdialog.setValue({pin: '', callerid: '', profile: 'default-user', menu: 'default-menu', delay: 0, retries: 2, retry: 5, timeout: 10, auto: false, chan: '', extnum: '', trunknum: '', extdelay: 5});
         userdialog.show();
       }
 
@@ -365,7 +385,11 @@ class Module {
         userdialog.data.menu = user[id].menu;
         userdialog.data.chan = user[id].chan;
         userdialog.data.callerid = user[id].callerid;
-        userdialog.setValue(user[id]);
+        let tmpuser = Object.assign({}, user[id]);
+        let chandata = tmpuser.chan.split('/');
+        tmpuser.chantype = chandata[0];
+        tmpuser.chan = chandata[1];
+        userdialog.setValue(tmpuser);
         userdialog.setLabel('Изменение постоянного участника');
         userdialog.savebtn.setLabel('Применить');
         userdialog.show();

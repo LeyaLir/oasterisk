@@ -1,4 +1,11 @@
 /**
+ * Коллекция вьюпортов содержащая наследников класса #viewport
+ * \var views
+ * \type HashTable
+*/
+var views = {};
+
+/**
  * Коллекция виджетов, структура содержащая наследники класса #baseWidget
  * \var widgets
  * \type HashTable
@@ -17,13 +24,14 @@ var l18n_data = {};
  * Функция локализации, аналогичная библиотеке gettext.
  * Ищет уникальный идентификатор в данных локализации, если данные не найдёны, возвращает знаение по умолчанию.
  * \tparam String id Уникальный строковый идентификатор
- * \tparam String defval Значение по умолчанию
- * \return Локализованную строку
+ * \tparam String defval Значение по умолчанию, если не задано возвращает идентификатор
+ * \return Локализованная строка
 */
 function _(id, defval) {
   if((typeof l18n_data != 'undefined')&&(typeof l18n_data[document.querySelector('html').lang] != 'undefined')&&(typeof l18n_data[document.querySelector('html').lang][id] != 'undefined')) {
     defval=l18n_data[document.querySelector('html').lang][id];
   }
+  if(typeof defval == 'undefined') defval = id;
   return defval;
 }
 
@@ -35,7 +43,266 @@ function _(id, defval) {
  * \return Индекс элемента или -1
 */
 function findById(data, id) {
-  return data.findIndex(function(item) { return item.id==id });
+  return data.findIndex(function(item) { return item.id==id; });
+}
+
+function cloneArray(array) {
+  let items = [];
+  for(i in array) {
+    items.push(Object.assign({}, array[i]));
+  }
+  return items;
+}
+
+class Binder {}
+
+Binder.getAllMethods = function(instance, cls) {
+  return Object.getOwnPropertyNames(Object.getPrototypeOf(instance))
+    .filter(name => {
+      let method = instance[name];
+      return !(!(method instanceof Function) || method === cls);
+    });
+}
+
+Binder.bind = function(instance, cls) {
+  Binder.getAllMethods(instance, cls)
+    .forEach(mtd => {
+      instance[mtd] = instance[mtd].bind(instance);
+    })
+}
+
+var viewMode = 'basic';
+
+function setViewMode(mode) {
+  switch(mode) {
+    case 'basic':
+    case 'advanced':
+    case 'expert': break;
+    default: mode = 'basic';
+  }
+  sendRequest('setviewmode', {mode: mode}, 'rest/core').success(function() { return false;});
+  let viewmodebutton = document.querySelector('#viewmodebutton');
+  switch(mode) {
+    case 'basic': {
+      viewmodebutton.classList.remove('active');
+      viewmodebutton.classList.remove('d-none');
+      document.querySelectorAll("li[data-mode='advanced'], li[data-mode='expert']").forEach(item => {
+        item.classList.add('d-none');
+      });
+    } break;
+    case 'advanced': {
+      viewmodebutton.classList.add('active');
+      viewmodebutton.classList.remove('d-none');
+      document.querySelectorAll("li[data-mode='advanced']").forEach(item => {
+        item.classList.remove('d-none');
+      });
+      document.querySelectorAll("li[data-mode='expert']").forEach(item => {
+        item.classList.add('d-none');
+      });
+    } break;
+    case 'expert': {
+      viewmodebutton.classList.remove('active');
+      viewmodebutton.classList.add('d-none');
+      document.querySelectorAll("li[data-mode='advanced'], li[data-mode='expert']").forEach(item => {
+        item.classList.remove('d-none');
+      });
+    } break;
+  }
+  viewMode = mode;
+  let viewports = [];
+  let objects = document.querySelectorAll('div');
+  objects.forEach(object => {
+    if((typeof object.widget != 'undefined') && (typeof object.widget.view != 'undefined') && (object.widget.view instanceof viewport)) viewports.push(object.widget.view);
+  });
+  viewports.forEach(view => {
+    if(view.init.done) view.setMode(mode);
+  }); 
+}
+
+class viewport {
+
+  constructor(parent, data) {
+    Binder.bind(this, viewport);
+    this.init.done = false;
+    this.onAdd = null; //При нажатии на кнопку "Добавить"
+    this.onReset = null; //Если нажата кнопка "Сбросить"
+    this.onRemove = null; //Если нажата кнопка "Удалить" (переопределяет обработчик по умолчанию)
+    this.onSave = null; //Если нажата кнопка "Сохранить" (переопределяет обработчик по умолчанию)
+    this.onUpdate = null; //Если успешно отправили данные на сервер (добавление, изменение, удаление)
+    this.onRefreshActions = null; //Если нужно обновить состояние кнопок Сохранить/Удалить
+    this.hasSave = false;
+    this.hasRemove = false;
+    this.showSave = true;
+    this.showRemove = true;
+    this.showAdd = true;
+    this.data = {};
+    this.parent = parent;
+    if(parent instanceof baseWidget) {
+      parent.clear();
+      parent.view = this;
+    }
+  }
+
+  static async create(parent, data) {
+    let o = new this(parent, data);
+    await o.init(parent, data);
+    o.setValue(data);
+    o.setMode(viewMode);
+    o.init.done = true;
+    return o;
+  }
+
+  setValue(data) {
+    this.data = data;
+    if(this.parent instanceof baseWidget) {
+      this.parent.setValue(data);
+    }
+  }
+
+  getValue() {
+    if(this.parent instanceof baseWidget) {
+      return this.parent.getValue();
+    } else {
+      return null;
+    }
+  }
+
+  setMode(mode) {
+  }
+
+  add() {
+    if(this.onAdd) return this.onAdd();
+    return false;
+  }
+
+  /**
+   * Если передан идентификатор и есть обработчик onRemove - вызываем обработчик. Иначе сразу удаляем субъект
+   */
+  remove(id) {
+    if((typeof this.data.id != 'undefined')||(typeof id != 'undefined')) {
+      if(typeof id == 'undefined') {
+        id = this.data.id;
+      } else {
+        if(this.onRemove) {
+          return this.onRemove();
+        }
+      }
+      if(id) {
+        let resulthandlers = {onDone: null, onSuccess: null, onError: null};
+        let resultactions = {done: function(doneFunc) {resulthandlers.onDone = doneFunc; return resultactions;}, success: function(successFunc) {resulthandlers.onSuccess = successFunc; return resultactions;}, error: function(errorFunc) {resulthandlers.onError = errorFunc; return resultactions;}};
+        sendRequest('remove', {id: id}, this.__proto__.constructor.defaultapi).success(data => {
+          this.data.id = null;
+          if(this.onUpdate != null) return this.onUpdate(this, 'remove');
+          if(resulthandlers.onSuccess != null) return resulthandlers.onSuccess(data);
+          if(this.onRefreshActions) this.onRefreshActions();
+          return false;
+        }).done(result => { if(resulthandlers.onDone != null) return resulthandlers.onDone(result); return true;})
+          .error(result => { if(resulthandlers.onError != null) return resulthandlers.onError(result); return true;});
+        return resultactions;           
+      } else {
+        return false;
+      }
+    } else {
+      if(this.onReset) {
+        this.onReset(this);
+      }
+    }
+    return null;  
+  }
+  
+  sendRequest(action, data, uri) {
+    if(typeof uri == 'undefined') uri = this.__proto__.constructor.defaultapi;
+    return sendRequest(action, data, uri);
+  }
+
+  asyncRequest(action, data, uri) {
+    if(typeof uri == 'undefined') uri = this.__proto__.constructor.defaultapi;
+    return asyncRequest(action, data, uri);
+  }
+
+  send() {
+    let data = this.getValue();
+    let resulthandlers = {onDone: null, onSuccess: null, onError: null};
+    let resultactions = {done: function(doneFunc) {resulthandlers.onDone = doneFunc; return resultactions;}, success: function(successFunc) {resulthandlers.onSuccess = successFunc; return resultactions;}, error: function(errorFunc) {resulthandlers.onError = errorFunc; return resultactions;}};
+    let action = 'set';
+    if((typeof this.data.id == 'undefined')||(this.data.id=='')||(this.data.id==0)||(this.data.id==null)||(this.data.id==false)) action = 'add';
+    this.sendRequest(action, data).success(data => {
+      if((typeof data != 'undefined') && data && (typeof data.id != 'undefined')) this.data.id = data.id;
+      this.showAdd = true;
+      if(this.onUpdate != null) return this.onUpdate(this, action);
+      if(resulthandlers.onSuccess != null) return resulthandlers.onSuccess(data);
+      if(this.onRefreshActions) this.onRefreshActions();
+      return false;
+    }).done(result => { if(resulthandlers.onDone != null) return resulthandlers.onDone(result); return true;})
+      .error(result => { if(resulthandlers.onError != null) return resulthandlers.onError(result); return true;});
+    return resultactions;
+  }
+
+  load(id) {
+    let data = null;
+    if(typeof id != 'undefined') data = {id: id};
+    return this.sendRequest('get', data).success(data => {
+      if((typeof data.readonly != 'undefined')&&data.readonly) {
+        this.parent.disable();
+        this.showSave = false;
+        this.showRemove = false;
+        if(this.onRefreshActions) this.onRefreshActions();
+      } else {
+        this.parent.enable();
+        this.showSave = true;
+        this.showRemove = true;
+        if(this.onRefreshActions) this.onRefreshActions();
+      }
+      this.setValue(data);
+      this.parent.show();
+      return false;
+    });
+  }
+
+  async getItems() {
+    let data = await this.asyncRequest('menuItems', {});
+    let newid = (typeof this.data.id != 'undefined')?this.data.id:null;
+    let found = false;
+    for(let i in data) {
+      if(data[i].id ==  newid) {
+        data[i].current = true;
+        found = true;
+        break;
+      }
+    }
+    return data;
+  }
+  
+}
+
+class dummyviewport extends viewport {
+
+  async init(parent) {    
+    console.warn('Dummy viewport loaded!');
+  }
+
+}
+
+function require(path, parent, data) {
+  if(typeof data == 'undefined') data = {};
+  if(typeof views[path] == 'undefined') {
+    let s = document.createElement('script');
+    s.src = '/view/'+path.replace('\\','/');
+    return Promise.resolve({then: function(resolve) {
+      s.onload = function() {
+        if(typeof views[path] == 'undefined') resolve(dummyviewport.create(parent, data));
+        else if(!views[path] instanceof viewport) resolve(dummyviewport.create(parent, data));
+        else resolve(views[path].create(parent, data));
+      }
+      s.onerror = function() {
+        resolve(dummyviewport.create(parent, data));
+      }
+      document.head.append(s);
+    }});
+  } else {
+    if(!views[path] instanceof viewport) return Promise.resolve(dummyviewport.create(parent, data));
+    else return Promise.resolve(views[path].create(parent, data));
+  }
 }
 
 /**
@@ -52,6 +319,7 @@ class baseWidget {
    * \tparam String hint <i>Опционально:</i> Всплывающая подсказка виджета, создается если задана метка.
   */
   constructor(parent, data, label, hint) {
+    this.parent = parent;    
     /**
     * \var node
     * Ссылка на основной DOM элемент виджета
@@ -83,6 +351,8 @@ class baseWidget {
       }
       this.setLabel(label);
     }
+
+    this.onResize = null;
   }
 
   /**
@@ -125,7 +395,7 @@ class baseWidget {
     this.labeltext = avalue;
     if(!this.label) {
       this.label = document.createElement('label');
-      this.label.className = 'col form-label mb-md-0';
+      this.label.className = 'form-label mb-md-0';
       this.label.style['align-self']='center';
     }
     if(this.hint) {
@@ -190,7 +460,7 @@ class baseWidget {
   */
   hide() {
     if(typeof this.node != 'undefined') {
-      this.node.classList.add('d-none');
+      this.node.style.cssText = 'display:none !important';
       return true;
     }
     return false;
@@ -203,7 +473,7 @@ class baseWidget {
   */
   show() {
     if(typeof this.node != 'undefined') {
-      this.node.classList.remove('d-none');
+      this.node.style.display = '';
       this.resize();
       return true;
     }
@@ -216,6 +486,7 @@ class baseWidget {
   * \return Истину при успешном масштабировании элемента
   */
   resize() {
+    if(this.onResize) this.onResize(this);
     return true;
   }
 
@@ -245,6 +516,8 @@ class baseWidget {
   * Допустимые значения: <i>CSS селектор</i>, <i>Элемент DOM</i>, <i>экземпляр класса #baseWidget</i>
   */
   setParent(aobject) {
+    if(aobject == null) return;
+    this.parent = parent;    
     if(typeof aobject == 'string') {
       aobject = document.querySelector(aobject);
     }
@@ -261,225 +534,22 @@ class baseWidget {
   }
 }
 
-/**
-* \class columnsWidget
-* Определение класса виджетва столбцов. Позволяет задать 1/2/3/4 столбца на странице
-*/
-widgets.columns=class columnsWidget extends baseWidget {
-  /**
-  * \ctor baseWidget
-  * Конструктор виджета столбцов.
-  * \tparam Object parent Родительский элемент для виджета. Допустимые значения: <i>CSS селектор</i>, <i>Элемент DOM</i>, <i>экземпляр класса #baseWidget</i>
-  * \tparam Mixed data Значение элемента, в виде структуры, допустимые поля перечислены в описании \ref setValue.
-  * \tparam String label Не используется.
-  * \tparam String hint Не используется.
-  */
-  constructor(parent, data, label, hint) {
-    super(parent,data,null,null);
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='card-deck';
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.setParent(parent);
-  }
-
-  /**
-  * \fn bool setLabel(String avalue)
-  * Данный виджет контейнера не содрежит метки, по этому данный вызов является заглушкой и всегда возвращает ложь.
-  * \tparam String avalue Не используется.
-  * \return Ложь.
-  */
-  setLabel(avalue) {
-    return false;
-  }
-
-  /**
-  * \fn bool setValue(String avalue)
-  * Устанавливает новое значение контейнера и всех дочерних виджетов.
-  * \return Истину при успешной установке значения
-  * \tparam String avalue Принимает текстовое значение, число, структуру или массив. При передаче скалярного типа данных, они принимаются как соответствующее поле структуры.<br>
-  * Передача <em>строки</em> устанавливает поле <strong>id</strong>.<br>
-  * Передача <em>числа</em> устанавливает поле <strong>num</strong>.<br>
-  * Передача <em>массива</em> устанавливает поле <strong>value</strong>.<br>
-  * При передаче массива, массив воспронимается как набор значений вложенных виджетов.<br>
-  * При передаче структуры используются следующие поля:<br>
-  * <strong>id</strong> - Идентификатор объекта.<br>
-  * <strong>num</strong> - Количество столбцов 1, 2, 3 или 4.<br>
-  * <strong>value</strong> - Хэш таблица со значениями дочерних виджетов в виде набора <strong>ID элемента</strong>: <strong>значение элемента</strong>
-  */
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {id: avalue};
-    } else if(typeof avalue == 'number') {
-      avalue = {num: avalue};
-    } else if((typeof avalue == 'object') && (typeof avalue.value == 'undefined')) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value != 'undefined') {
-      for(var property in avalue.value) {
-        if(typeof avalue.value[property] != 'undefined') {
-          for(var i=0; i<this.node.childElementCount; i++) {
-            if(typeof this.node.childNodes[i].widget != 'undefined') {
-              if(this.node.childNodes[i].widget.getID()=='') {
-                this.node.childNodes[i].widget.setValue({[property]: avalue.value[property]});
-              } else if(this.node.childNodes[i].widget.getID()==property) {
-                this.node.childNodes[i].widget.setValue(avalue.value[property]);
-              }
-            }
-          }
-        }
-      }
-    }
-//    if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='columns-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') this.node.id=avalue.id;
-    if(typeof avalue.num != 'undefined') {
-      if(avalue.num==1) {
-        this.node.className='col-12';
-      } else if(avalue.num==2) {
-        this.node.className='col-12 col-lg-6';
-      } else if(avalue.num==3) {
-        this.node.className='col-12 col-lg-6 col-xl-4';
-      } else if(avalue.num==4) {
-        this.node.className='col-12 col-md-6 col-lg-4 col-xl-3';
-      } else {
-        this.node.className='card-deck';
-      }
-    }
-    return true;
-  }
-
-  /**
-  * \fn bool disable()
-  * Отключает все дочерние элементы управления
-  * \return Истину при успешном отключении всех дочерних элементов управления
-  */
-  disable() {
-    var result = true;
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        result = result && this.node.childNodes[i].widget.disable();
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn bool disabled()
-  * Проверяет наличие отключенных дочерних элементов управления
-  * \return Истину если существует хотя бы один отключенный элемент управления
-  */
-  disabled() {
-    var result = true;
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        result = result && this.node.childNodes[i].widget.disabled();
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn bool enable()
-  * Включает все дочерние элементы управления
-  * \return Истину при успешном включении всех дочерних элементов управления
-  */
-  enable() {
-    var result = true;
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        result = result && this.node.childNodes[i].widget.enable();
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn bool resize()
-  * Масштабирует дочерние элементы командой resize
-  * \return Истину при успешном масштабировании дочерних элементов управления
-  */
-  resize() {
-    var result = true;
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        result = result && this.node.childNodes[i].widget.resize();
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn String getID()
-  * Получает текущий идентификатор элемента управления
-  * \return Идентификатор элемента управления
-  */
-  getID() {
-    return this.node.id;
-  }
-
-  /**
-  * \fn Array getValue()
-  * Получает значения всех дочерних элементов контейнера в виде хэш таблицы вида <strong>ID элемента</strong>: <strong>значение элемента</strong>.
-  * \return Хэш таблицу значений дочерних элементов
-  */
-  getValue() {
-    var result = {};
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        var value = this.node.childNodes[i].widget.getValue();
-        var id = this.node.childNodes[i].widget.getID();
-        if(value!=null) {
-          if(id=='') {
-            result=Object.assign(result,value);
-          } else {
-            result[id]=value;
-          }
-        }
-      }
-    }
-    return result;
-  }
-
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    var result = {};
-    for(var i=0; i<this.node.childElementCount; i++) {
-      if(typeof this.node.childNodes[i].widget != 'undefined') {
-        if(this.node.childNodes[i].widget.label) {
-          this.node.childNodes[i].widget.label.classList.remove('col');
-          this.node.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.node.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.node.childNodes[i].widget.inputdiv != 'undefined') {
-          this.node.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.node.childNodes[i].widget.simplify != 'undefined') {
-          this.node.childNodes[i].widget.simplify();
-        }
-      }
-    }
-    return result;
-  }
-}
-
 widgets.section=class sectionWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
     this.node = document.createElement('div');
     this.node.widget = this;
     if(this.label) {
-      this.node.className='card';
+      this.node.className='card w-100';
       if(this.label) this.node.appendChild(this.label);
       this.content = document.createElement('div');
-      this.content.className='card-body';
+      this.content.className='pl-0 pr-0 col-12 card-body d-flex flex-wrap flex-row';
       this.content.widget=this;
     } else {
       this.content = this.node;
+      this.content.className='pl-0 pr-0 col-12 d-flex flex-wrap flex-row';
     }
+    if((typeof data != 'undefined') && data && (typeof data.inline != 'undefined') && data.inline) this.content.className = 'custom-control-inline mr-0';
     if((typeof data != 'undefined') && data ) this.setValue(data);
     if(this.label) {
       this.node.appendChild(this.content);
@@ -502,10 +572,36 @@ widgets.section=class sectionWidget extends baseWidget {
     return true;
   }
   setValue(avalue) {
+    if(avalue == null) avalue = {};
     if(typeof avalue == 'string') {
       avalue = {id: avalue};
     } else if((typeof avalue == 'object') && (typeof avalue.value == 'undefined')) {
       avalue = {value: avalue};
+    }
+    if(typeof avalue.aselement != 'undefined') {
+      if(avalue.aselement) {
+        this.content.classList.add('element');
+        if(this.label) {
+          this.node.classList.remove('w-100');
+          this.node.classList.add('col-12');
+          this.node.classList.add('col-md-6');
+          this.node.classList.add('pl-0');
+          this.node.classList.add('pr-0');
+        } else {
+          this.content.classList.add('col-md-6');
+        }
+      } else {
+        this.content.classList.remove('element');
+        if(this.label) {
+          this.node.classList.add('w-100');
+          this.node.classList.remove('col-12');
+          this.node.classList.remove('col-md-6');
+          this.node.classList.remove('pl-0');
+          this.node.classList.remove('pr-0');
+        } else {
+          this.content.classList.remove('col-md-6');
+        }
+      }
     }
     if(typeof avalue.value != 'undefined') {
       for(var property in avalue.value) {
@@ -513,9 +609,11 @@ widgets.section=class sectionWidget extends baseWidget {
           for(var i=0; i<this.content.childElementCount; i++) {
             if(typeof this.content.childNodes[i].widget != 'undefined') {
               if(this.content.childNodes[i].widget.getID()=='') {
-                this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
+                if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) this.content.childNodes[i].widget.view.setValue({[property]: avalue.value[property]});
+                else this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
               } else if(this.content.childNodes[i].widget.getID()==property) {
-                this.content.childNodes[i].widget.setValue(avalue.value[property]);
+                if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) this.content.childNodes[i].widget.view.setValue(avalue.value[property]);
+                else this.content.childNodes[i].widget.setValue(avalue.value[property]);
               }
             }
           }
@@ -539,6 +637,7 @@ widgets.section=class sectionWidget extends baseWidget {
         result = result && this.content.childNodes[i].widget.resize();
       }
     }
+    super.resize();
     return result;
   }
 
@@ -573,11 +672,13 @@ widgets.section=class sectionWidget extends baseWidget {
     return this.node.id;
   }
   getValue() {
-    var result = {};
+    let result = {};
     for(var i=0; i<this.content.childElementCount; i++) {
       if(typeof this.content.childNodes[i].widget != 'undefined') {
-        var value = this.content.childNodes[i].widget.getValue();
-        var id = this.content.childNodes[i].widget.getID();
+        let value = null
+        if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) value = this.content.childNodes[i].widget.view.getValue();
+        else value = this.content.childNodes[i].widget.getValue();
+        let id = this.content.childNodes[i].widget.getID();
         if(value!=null) {
           if(id=='') {
             result=Object.assign(result,value);
@@ -590,28 +691,9 @@ widgets.section=class sectionWidget extends baseWidget {
     return result;
   }
 
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        if(this.content.childNodes[i].widget.label) {
-          this.content.childNodes[i].widget.label.classList.remove('col');
-          this.content.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.content.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.content.childNodes[i].widget.inputdiv != 'undefined') {
-          this.content.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.content.childNodes[i].widget.simplify != 'undefined') {
-          this.content.childNodes[i].widget.simplify();
-        }
-      }
-    }
-    return true;
+  clear() {
+    if((typeof this.view != 'undefined') && (this.view != null)) this.view = null;
+    this.content.textContent = '';
   }
 }
 
@@ -644,9 +726,11 @@ widgets.tabs=class tabsWidget extends baseWidget {
           for(var i=0; i<this.content.childElementCount; i++) {
             if(typeof this.content.childNodes[i].widget != 'undefined') {
               if(this.content.childNodes[i].widget.getID()=='') {
-                this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
+                if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) this.content.childNodes[i].widget.view.setValue({[property]: avalue.value[property]});
+                else this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
               } else if(this.content.childNodes[i].widget.getID()==property) {
-                this.content.childNodes[i].widget.setValue(avalue.value[property]);
+                if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) this.content.childNodes[i].widget.view.setValue(avalue.value[property]);
+                else this.content.childNodes[i].widget.setValue(avalue.value[property]);
               }
             }
           }
@@ -669,6 +753,7 @@ widgets.tabs=class tabsWidget extends baseWidget {
         result = result && this.content.childNodes[i].widget.resize();
       }
     }
+    super.resize();
     return result;
   }
 
@@ -706,7 +791,9 @@ widgets.tabs=class tabsWidget extends baseWidget {
     var result = {};
     for(var i=0; i<this.content.childElementCount; i++) {
       if(typeof this.content.childNodes[i].widget != 'undefined') {
-        var value = this.content.childNodes[i].widget.getValue();
+        let value = null
+        if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) value = this.content.childNodes[i].widget.view.getValue();
+        else value = this.content.childNodes[i].widget.getValue();
         var id = this.content.childNodes[i].widget.getID();
         if(value!=null) {
           if(id=='') {
@@ -720,36 +807,13 @@ widgets.tabs=class tabsWidget extends baseWidget {
     return result;
   }
 
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        if(this.content.childNodes[i].widget.label) {
-          this.content.childNodes[i].widget.label.classList.remove('col');
-          this.content.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.content.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.content.childNodes[i].widget.inputdiv != 'undefined') {
-          this.content.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.content.childNodes[i].widget.simplify != 'undefined') {
-          this.content.childNodes[i].widget.simplify();
-        }
-      }
-    }
-    return true;
-  }
 }
 
 widgets.tab=class tabsWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
     this.node = document.createElement('div');
-    this.node.className='tab-pane fade pr-0';
+    this.node.className='tab-pane fade d-flex flex-wrap flex-row';
     this.node.setAttribute('role','tabpanel')
     this.node.widget = this;
     this.header = document.createElement('li');
@@ -811,9 +875,11 @@ widgets.tab=class tabsWidget extends baseWidget {
           for(var i=0; i<this.content.childElementCount; i++) {
             if(typeof this.content.childNodes[i].widget != 'undefined') {
               if(this.content.childNodes[i].widget.getID()=='') {
-                this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
+                if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) this.content.childNodes[i].widget.view.setValue({[property]: avalue.value[property]});
+                else this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
               } else if(this.content.childNodes[i].widget.getID()==property) {
-                this.content.childNodes[i].widget.setValue(avalue.value[property]);
+                if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) this.content.childNodes[i].widget.view.setValue(avalue.value[property]);
+                else this.content.childNodes[i].widget.setValue(avalue.value[property]);
               }
             }
           }
@@ -843,6 +909,7 @@ widgets.tab=class tabsWidget extends baseWidget {
         result = result && this.content.childNodes[i].widget.resize();
       }
     }
+    super.resize();
     return result;
   }
 
@@ -880,7 +947,9 @@ widgets.tab=class tabsWidget extends baseWidget {
     var result = {};
     for(var i=0; i<this.content.childElementCount; i++) {
       if(typeof this.content.childNodes[i].widget != 'undefined') {
-        var value = this.content.childNodes[i].widget.getValue();
+        let value = null
+        if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) value = this.content.childNodes[i].widget.view.getValue();
+        else value = this.content.childNodes[i].widget.getValue();
         var id = this.content.childNodes[i].widget.getID();
         if(value!=null) {
           if(id=='') {
@@ -894,28 +963,9 @@ widgets.tab=class tabsWidget extends baseWidget {
     return result;
   }
 
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        if(this.content.childNodes[i].widget.label) {
-          this.content.childNodes[i].widget.label.classList.remove('col');
-          this.content.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.content.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.content.childNodes[i].widget.inputdiv != 'undefined') {
-          this.content.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.content.childNodes[i].widget.simplify != 'undefined') {
-          this.content.childNodes[i].widget.simplify();
-        }
-      }
-    }
-    return true;
+  clear() {
+    if((typeof this.view != 'undefined') && (this.view != null)) this.view = null;
+    this.content.textContent = '';
   }
 }
 
@@ -931,7 +981,11 @@ widgets.dialog=class dialogWidget extends baseWidget {
     this.node.className = 'modal fade';
     this.node.widget = this;
     this.dialog = document.createElement('div');
-    this.dialog.className = 'modal-dialog modal-lg';
+    if((typeof data != 'undefined') && data && (typeof data.expand != 'undefined') && data.expand) {
+      this.dialog.className = 'modal-dialog modal-xl';
+    } else {
+      this.dialog.className = 'modal-dialog modal-lg';
+    }
     this.dialog.role='document';
     this.node.appendChild(this.dialog);
     this.form = document.createElement('div');
@@ -949,7 +1003,7 @@ widgets.dialog=class dialogWidget extends baseWidget {
     this.closexbtn.type = 'button';
     this.closexbtn.className = 'close';
     this.closexbtn.dataset.dismiss = 'modal';
-    this.closexbtn.setAttribute('aria-label', _('close','Закрыть'));
+    this.closexbtn.setAttribute('aria-label', _('Закрыть'));
     this.closexbtnlabel = document.createElement('span');
     this.closexbtnlabel.setAttribute('aria-hidden', true);
     this.closexbtnlabel.textContent = '×';
@@ -957,7 +1011,7 @@ widgets.dialog=class dialogWidget extends baseWidget {
 
     this.header.appendChild(this.closexbtn);
     this.content = document.createElement('div');
-    this.content.className = 'modal-body';
+    this.content.className = 'modal-body d-flex flex-wrap flex-row';
     this.content.widget=this;
     this.form.appendChild(this.content);
 
@@ -966,10 +1020,10 @@ widgets.dialog=class dialogWidget extends baseWidget {
     this.footer.widget=this;
     this.form.appendChild(this.footer);
 
-    this.closebtn = new widgets.button(this.footer, {class: 'secondary', id: 'close'}, _('close','Закрыть'));
+    this.closebtn = new widgets.button(this.footer, {class: 'secondary', id: 'close'}, _('Закрыть'));
     this.closebtn.node.dataset.dismiss = 'modal';
 
-    this.savebtn = new widgets.button(this.footer, {class: 'success', id: 'save'}, _('save','Сохранить'));
+    this.savebtn = new widgets.button(this.footer, {class: 'success', id: 'save'}, _('Сохранить'));
     this.savebtn.onClick=this.saveClick;
 
     $(this.node).on('show.bs.modal', this.formShow);
@@ -1000,6 +1054,7 @@ widgets.dialog=class dialogWidget extends baseWidget {
     return true;
   }
   formShown(sender) {
+    sender.target.widget.resize();
     if(sender.target.widget.onOpened) {
       return sender.target.widget.onOpened(sender.target.widget);
     }
@@ -1038,9 +1093,11 @@ widgets.dialog=class dialogWidget extends baseWidget {
           for(var i=0; i<this.content.childElementCount; i++) {
             if(typeof this.content.childNodes[i].widget != 'undefined') {
               if(this.content.childNodes[i].widget.getID()=='') {
-                this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
+                if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) this.content.childNodes[i].widget.view.setValue({[property]: avalue.value[property]});
+                else this.content.childNodes[i].widget.setValue({[property]: avalue.value[property]});
               } else if(this.content.childNodes[i].widget.getID()==property) {
-                this.content.childNodes[i].widget.setValue(avalue.value[property]);
+                if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) this.content.childNodes[i].widget.view.setValue(avalue.value[property]);
+                else this.content.childNodes[i].widget.setValue(avalue.value[property]);
               }
             }
           }
@@ -1064,11 +1121,13 @@ widgets.dialog=class dialogWidget extends baseWidget {
         result = result && this.content.childNodes[i].widget.resize();
       }
     }
+    super.resize();
     return result;
   }
 
   disable() {
     var result = true;
+    this.savebtn.hide();
     for(var i=0; i<this.content.childElementCount; i++) {
       if(typeof this.content.childNodes[i].widget != 'undefined') {
         result = result && this.content.childNodes[i].widget.disable();
@@ -1087,6 +1146,7 @@ widgets.dialog=class dialogWidget extends baseWidget {
   }
   enable() {
     var result = true;
+    this.savebtn.show();
     for(var i=0; i<this.content.childElementCount; i++) {
       if(typeof this.content.childNodes[i].widget != 'undefined') {
         result = result && this.content.childNodes[i].widget.enable();
@@ -1101,7 +1161,9 @@ widgets.dialog=class dialogWidget extends baseWidget {
     var result = {};
     for(var i=0; i<this.content.childElementCount; i++) {
       if(typeof this.content.childNodes[i].widget != 'undefined') {
-        var value = this.content.childNodes[i].widget.getValue();
+        let value = null
+        if((typeof this.content.childNodes[i].widget.view != 'undefined')&&(this.content.childNodes[i].widget.view != null)) value = this.content.childNodes[i].widget.view.getValue();
+        else value = this.content.childNodes[i].widget.getValue();
         var id = this.content.childNodes[i].widget.getID();
         if(value!=null) {
           if(id=='') {
@@ -1123,28 +1185,9 @@ widgets.dialog=class dialogWidget extends baseWidget {
     return true;
   }
 
-  /**
-  * \fn Boolean simplify()
-  * Устанавливает максимальную ширину метки в один столбец для всех вложенных элементов
-  * \return Успешный код возврата
-  */
-  simplify() {
-    for(var i=0; i<this.content.childElementCount; i++) {
-      if(typeof this.content.childNodes[i].widget != 'undefined') {
-        if(this.content.childNodes[i].widget.label) {
-          this.content.childNodes[i].widget.label.classList.remove('col');
-          this.content.childNodes[i].widget.label.classList.remove('mb-md-0');
-          this.content.childNodes[i].widget.label.classList.add('col-12');
-        }
-        if(typeof this.content.childNodes[i].widget.inputdiv != 'undefined') {
-          this.content.childNodes[i].widget.inputdiv.classList.remove('col-md-7');
-        }
-        if(typeof this.content.childNodes[i].widget.simplify != 'undefined') {
-          this.content.childNodes[i].widget.simplify();
-        }
-      }
-    }
-    return true;
+  clear() {
+    if((typeof this.view != 'undefined') && (this.view != null)) this.view = null;
+    this.content.textContent = '';
   }
 }
 
@@ -1153,7 +1196,9 @@ widgets.label=class labelWidget extends baseWidget {
     super(parent,data,label,hint);
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
     this.setParent(parent);
   }
@@ -1162,16 +1207,16 @@ widgets.label=class labelWidget extends baseWidget {
 widgets.input=class inputWidget extends baseWidget {
   constructor(parent, data, label, hint) {
     super(parent,data,label,hint);
+    this.lastvalue = '';
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
     this.inputdiv = document.createElement('div');
-    if(this.label) {
-      this.inputdiv.className='col-12 col-md-7 input-group';
-    } else {
-      this.inputdiv.className='col-12 input-group';
-    }
+    this.inputdiv.widget = this;
+    this.inputdiv.className='input-group';
     this.input = document.createElement('input');
     this.input.type='text';
     this.input.className='form-control';
@@ -1195,11 +1240,22 @@ widgets.input=class inputWidget extends baseWidget {
     this.showbtncheck.widget=this;
     this.showbtnlabel.appendChild(this.showbtncheck);
     this.onInput=null;
+    this.onChange=null;
     if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.inputdiv.appendChild(this.input);
-    this.inputdiv.appendChild(this.showbtn);
-    this.node.appendChild(this.inputdiv);
-    this.setParent(parent);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.input;
+      this.setParent(parent);
+      this.inputdiv = this.node.parentNode;
+      this.inputdiv.appendChild(this.showbtn);
+    } else {
+      this.inputdiv.appendChild(this.input);
+      this.inputdiv.appendChild(this.showbtn);
+      this.node.appendChild(this.inputdiv);
+      this.setParent(parent);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
   }
   showPwdChange(sender) {
     var widget = sender.target.widget;
@@ -1211,7 +1267,8 @@ widgets.input=class inputWidget extends baseWidget {
   }
   inputInput(sender) {
     var result = true;
-    if(sender.target.widget.onInput) result=sender.target.widget.onInput(sender.target.widget, {id: sender.target.widget.getID(), text: sender.target.widget.getValue()});
+    if(sender.target.widget.onInput) result=sender.target.widget.onInput(sender.target.widget, {id: sender.target.widget.getID(), value: sender.target.widget.getValue(), oldvalue: sender.target.widget.lastvalue});
+    sender.target.widget.lastvalue = sender.target.widget.getValue();
     return false;
   }
   inputKeypress(sender) {
@@ -1231,12 +1288,14 @@ widgets.input=class inputWidget extends baseWidget {
         result = true;
     }
     if(sender.target.pattern) {
-      var expr=RegExp('^'+sender.target.pattern+'$','g');
-      result = expr.test(sender.target.value.substr(0,sender.target.selectionStart)+sender.key+sender.target.value.substr(sender.target.selectionEnd));
+      let expr=RegExp('^('+sender.target.pattern+')$','mg');
+      let match = (sender.target.value.substr(0,sender.target.selectionStart)+sender.key+sender.target.value.substr(sender.target.selectionEnd)).match(expr);
+      result = match?(match.length==1):false;
     } else result = true;
     return result;
   }
   setValue(avalue) {
+    if((typeof avalue == 'undefined')||avalue==null) avalue = {};
     if(typeof avalue == 'string') {
       avalue = {value: avalue};
     } else if(typeof avalue == 'number') {
@@ -1244,12 +1303,23 @@ widgets.input=class inputWidget extends baseWidget {
     }
     if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='input-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
     if(typeof avalue.pattern == 'undefined') avalue.pattern=null;
-    if(typeof avalue.value == 'string') this.input.value=avalue.value;
+    if(typeof avalue.value == 'string') {
+      this.input.value=avalue.value;
+      this.input.classList.remove('is-invalid');
+      this.input.classList.remove('is-valid');
+      if(this.onChange) this.onChange(this);
+      this.lastvalue = this.input.value;
+    }
     if(avalue.pattern) this.input.pattern=avalue.pattern;
     if(typeof avalue.placeholder == 'string') this.input.placeholder=avalue.placeholder;
     if(typeof avalue.password != 'undefined') {
       if(avalue.password) {
         this.showbtn.style.display='inline-block';
+        this.input.autocomplete = 'off';
+        this.input.readonly = true;
+        this.input.dataset['lpignore'] = true;
+        this.input.onfocus = function(e) {e.target.readonly = false;};
+        this.input.onfocusout = function(e) {e.target.readonly = true;};
         this.input.type='password';
       } else {
         this.input.type='text';
@@ -1286,10 +1356,13 @@ widgets.text=class textWidget extends baseWidget {
     super(parent,data,label,hint);
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
     this.inputdiv = document.createElement('div');
-    this.inputdiv.className='col-12';
+    this.inputdiv.className='w-100';
+    this.inputdiv.widget = this;
     this.input = document.createElement('textarea');
     this.input.className='form-control';
     this.input.widget=this;
@@ -1298,7 +1371,15 @@ widgets.text=class textWidget extends baseWidget {
     this.onInput=null;
     if((typeof data != 'undefined') && data ) this.setValue(data);
     this.inputdiv.appendChild(this.input);
-    this.node.appendChild(this.inputdiv);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.input;
+      this.inputdiv = this.input;
+    } else {
+      this.node.appendChild(this.inputdiv);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
     this.setParent(parent);
   }
   inputInput(sender) {
@@ -1373,21 +1454,19 @@ widgets.file=class fileWidget extends baseWidget {
     super(parent,data,label,hint);
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
     this.inputdiv = document.createElement('div');
-    if(this.label) {
-      this.inputdiv.className='col-12 col-md-7';
-    } else {
-      this.inputdiv.className='col-12';
-    }
+    this.inputdiv.widget = this;
+    this.inputdiv.className='';
     this.inputdivreal = document.createElement('div');
     this.inputdivreal.className='custom-file';
-    this.inputdiv.appendChild(this.inputdivreal);
     this.input = document.createElement('input');
     this.input.type='file';
     this.input.className='custom-file-input';
-    this.input.setAttribute('lang','ru');
+    this.input.setAttribute('lang', document.scrollingElement.lang);
     this.input.widget=this;
     this.input.onchange=this.inputChange;
     this.placeholder = document.createElement('label');
@@ -1396,7 +1475,16 @@ widgets.file=class fileWidget extends baseWidget {
     if((typeof data != 'undefined') && data ) this.setValue(data);
     this.inputdivreal.appendChild(this.input);
     this.inputdivreal.appendChild(this.placeholder);
-    this.node.appendChild(this.inputdiv);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.inputdivreal;
+      this.inputdiv = this.inputdivreal;
+    } else {
+      this.inputdiv.appendChild(this.inputdivreal);
+      this.node.appendChild(this.inputdiv);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
     this.setParent(parent);
   }
   inputChange(sender) {
@@ -1404,6 +1492,7 @@ widgets.file=class fileWidget extends baseWidget {
     if(typeof sender.target.files[0] != 'undefined') {
       sender.target.widget.placeholder.textContent=sender.target.files[0].name;
       if(sender.target.widget.onChange) result=sender.target.widget.onChange(sender.target.widget, {id: sender.target.widget.getID(), data: sender.target.files[0]});
+      return result;
     }
     return false;
   }
@@ -1452,22 +1541,30 @@ widgets.select=class selectWidget extends baseWidget {
     this.search=false;
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
     this.inputdiv = document.createElement('div');
-    if(this.label) {
-      this.inputdiv.className='col-12 col-md-7';
-    } else {
-      this.inputdiv.className='col-12';
-    }
+    this.inputdiv.widget = true;
+    this.inputdiv.className='';
     this.input = document.createElement('select');
-    this.input.className='custom-select col';
+    this.input.className='custom-select';
     this.input.widget=this;
     this.input.onchange = this.changeSelect;
-    this.inputdiv.appendChild(this.input);
-    if(typeof data != 'undefined') this.setValue(data);
-    this.node.appendChild(this.inputdiv);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.input;
+      this.inputdiv = this.input;
+    } else {
+      this.inputdiv.appendChild(this.input);
+      this.node.appendChild(this.inputdiv);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
     this.setParent(parent);
+    this.hide();
+    if(typeof data != 'undefined') this.setValue(data);
   }
   changeSelect(sender) {
     var result = true;
@@ -1475,22 +1572,27 @@ widgets.select=class selectWidget extends baseWidget {
     return result;
   }
   setValue(avalue) {
+    if((typeof avalue == 'undefined') || (avalue == null)) avalue = {};
     if(typeof avalue == 'string') {
       if(avalue.trim()=='') avalue={};
-      else avalue = {value: [{id: avalue, text: avalue, checked: true}]};
+      else avalue = {value: avalue};
+    } else if(typeof avalue == 'number') {
+      avalue = {value: avalue.toString()};
     } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
+      avalue = {options: avalue};
+    }
+    if((typeof avalue == 'object') && (typeof avalue.value == 'object') && (avalue.value instanceof Array)) {
+      avalue.options = avalue.value;
+      delete avalue.value;
     }
     if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='select-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(typeof avalue.options != 'undefined') this.options = avalue.options;
     if(typeof avalue.search != 'undefined') {
       this.searchmode=avalue.search;
     }
-    if(typeof avalue.clean== 'undefined') {
-      avalue.clean=false;
-    }
-    if((this.searchmode==true)||((this.searchmode==null)&&(typeof avalue.value != 'undefined')&&(avalue.value.length>10))) {
+    if((this.searchmode==true)||((this.searchmode==null)&&(typeof avalue.value != 'undefined')&&(avalue.value != null)&&(avalue.value.length>10))) {
       this.search=true;
-      $(this.input).select2({theme: "bootstrap", minimumInputLength: 1, ajax: {
+      $(this.input).select2({theme: "bootstrap", minimumInputLength: 1, language: document.scrollingElement.lang, ajax: {
             transport: function(params, success, failure) {
               // fitering if params.data.q available
               var items = [];
@@ -1510,54 +1612,32 @@ widgets.select=class selectWidget extends baseWidget {
             sender: this
           },
           allowClear: true,
-          placeholder: 'По умолчанию',
+          placeholder: _('По умолчанию'),
           dropdownAutoWidth: true,
         });
     }
-    if(typeof avalue.value != 'undefined' && avalue.value) {
-      var oldvalue=(!avalue.clean)?this.input.value:null;
-      for(var i=0; i<avalue.value.length; i++) {
-        if(typeof avalue.value[i] == 'string') {
-          if(avalue.value.length==1) avalue.newvalue=avalue.value[i];
-          avalue.value[i] = {id: avalue.value[i], text: avalue.value[i]};
-        } else {
-          if((typeof avalue.value[i].checked != 'undefined') && avalue.value[i].checked) avalue.newvalue=avalue.value[i].id;
-        }
-      }
-      if(avalue.clean) {
-        this.input.textContent = '';
-        this.options=avalue.value;
-      } else {
-        for(var i=0; i<avalue.value.length; i++) {
-          if(findById(this.options, avalue.value[i].id)==-1) {
-            this.options.push({id: avalue.value[i].id, text: avalue.value[i].text});
-          }
-        }
-      }
+    if(typeof avalue.options != 'undefined' && avalue.options) {
+      this.input.textContent = '';
+      this.options=avalue.options;
       if(!this.search) {
-        for(var i=0; i<avalue.value.length; i++) {
-          if(this.input.querySelector('option[value="'+avalue.value[i].id+'"]')==null) {
+        for(var i=0; i<avalue.options.length; i++) {
+          if(this.input.querySelector('option[value="'+avalue.options[i].id+'"]')==null) {
             var option = document.createElement('option');
-            option.innerText=avalue.value[i].text;
-            option.value=avalue.value[i].id;
-            this.input.add(option);
+            option.innerText=avalue.options[i].title;
+            option.value=avalue.options[i].id;
+            this.input.appendChild(option);
           }
         }
       }
-      if(typeof avalue.newvalue == 'undefined') avalue.newvalue=oldvalue;
+      if(this.options.length>1) {
+        this.show();
+      } else {
+        this.hide();
+      }
     }
-    if((typeof avalue.newvalue != 'undefined')&&(avalue.newvalue)) {
-      this.input.value=avalue.newvalue;
-      if(this.search) {
-        if(!this.input.value) {
-          var j=findById(this.options, avalue.newvalue);
-          var option = document.createElement('option');
-          option.innerText=this.options[j].text;
-          option.value=this.options[j].id;
-          this.input.add(option);
-          this.input.value=avalue.newvalue;
-        }
-        $(this.input).trigger('change');
+    if(typeof avalue.value != 'undefined' && avalue.value) {
+      if(findById(this.options, avalue.value)!=-1) {
+        this.input.value = avalue.value;
       }
     }
     if(typeof avalue.id != 'undefined') {
@@ -1583,6 +1663,18 @@ widgets.select=class selectWidget extends baseWidget {
   getValue() {
     return this.input.value;
   }
+  show() {
+    if(this.options.length>1) {
+      super.show();
+      if(this.input.nextSibling&&this.input.nextSibling.classList.contains('select2')) this.input.nextSibling.classList.remove('d-none');
+    }
+    return true;
+  }
+  hide() {
+    super.hide();
+    if(this.input.nextSibling&&this.input.nextSibling.classList.contains('select2')) this.input.nextSibling.classList.add('d-none');
+    return true;
+  }
 }
 
 widgets.list=class listWidget extends baseWidget {
@@ -1591,6 +1683,7 @@ widgets.list=class listWidget extends baseWidget {
     this.columns=1;
     this.disabled=false;
     this.checkbox=false;
+    this.options = [];
     this.sorted=false;
     this.hasedit=false;
     this.hasremove=false;
@@ -1601,15 +1694,16 @@ widgets.list=class listWidget extends baseWidget {
     this.customcontrols=[];
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) {
-      this.label.className = 'col-12 form-label';
       this.node.appendChild(this.label);
     }
     this.inputdiv = document.createElement('div');
-    this.inputdiv.className='input-group col-12';
+    this.inputdiv.className='input-group';
     this.input = document.createElement('ul');
-    this.input.className='list-group col-12';
+    this.input.className='list-group';
     this.input.widget=this;
 
     this.sortlist = new Sortable(this.input, {animation: 150, touchStartThreshold: 10, preventOnFilter: false, filter: function(e) {
@@ -1646,11 +1740,19 @@ widgets.list=class listWidget extends baseWidget {
     } });
     $(this.input).on('end', function() {
       var widget=this.widget;
-      if(widget.onChange) setTimeout(function() {widget.onChange(widget)}, 100);
+      if(widget.onChange) setTimeout(function() {widget.onChange(widget, null)}, 100);
     });
-    this.inputdiv.appendChild(this.input);
     if(typeof data != 'undefined') this.setValue(data);
-    this.node.appendChild(this.inputdiv);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.input;
+      this.inputdiv = this.input;
+    } else {
+      this.inputdiv.appendChild(this.input);
+      this.node.appendChild(this.inputdiv);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
     this.setParent(parent);
   }
   inputClick(ev) {
@@ -1681,9 +1783,12 @@ widgets.list=class listWidget extends baseWidget {
           $(dragDstEl).before(dragSrcEl);
       }
     }
+    var widget=ev.target.widget;
+    if(widget.onChange) setTimeout(function() {widget.onChange(widget, {id: ev.target.id, checked: ev.target.indeterminate?null:(ev.target.checked)})}, 100);
     return true;
   }
   setValue(avalue) {
+    if((typeof avalue == 'undefined') || (avalue == null)) avalue = {};
     if(typeof avalue.checkbox != 'undefined') {
       this.checkbox=avalue.checkbox;
     }
@@ -1700,10 +1805,12 @@ widgets.list=class listWidget extends baseWidget {
       this.input.style.flexDirection='column';
       this.input.style.flexWrap='nowrap';
       this.input.style.display='inline-block';
+      this.input.style.width='100%';
     } else {
       this.input.style.flexDirection='row';
       this.input.style.flexWrap='wrap';
       this.input.style.display='inline-flex';
+      this.input.style.width='auto';
     }
     if(typeof avalue.controls != 'undefined') {
       this.customcontrols=[];
@@ -1714,11 +1821,7 @@ widgets.list=class listWidget extends baseWidget {
       }
     }
     if(typeof avalue == 'string') {
-      if(this.checkbox) {
-        avalue = {value: [{id: avalue, text: avalue, checked: true}]};
-      } else {
-        avalue = {value: [{id: avalue, text: avalue}]};
-      }
+      avalue = {value: [{id: avalue}]};
     } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
       avalue = {value: avalue};
     }
@@ -1726,11 +1829,7 @@ widgets.list=class listWidget extends baseWidget {
       var values=[];
       for(var i=0; i<avalue.value.length; i++) {
         if(typeof avalue.value[i] == 'string') {
-          if(this.checkbox) {
-            values.push({id: avalue.value[i], text: avalue.value[i], checked: true});
-          } else {
-            values.push({id: avalue.value[i], text: avalue.value[i]});
-          }
+          values.push({id: avalue.value[i]});
         } else {
           values.push(avalue.value[i]);
         }
@@ -1740,29 +1839,216 @@ widgets.list=class listWidget extends baseWidget {
     if(typeof avalue.sorted!= 'undefined') {
       this.sorted=(avalue.sorted==true);
     }
-    if(typeof avalue.clean== 'undefined') {
-      avalue.clean=false;
-    }
     if(typeof avalue.uncheck== 'undefined') {
       avalue.uncheck=false;
     }
     if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='list-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if((typeof avalue.value != 'undefined') && (avalue.value)) {
-      var addnew=avalue.clean;
-      if(this.checkbox&&avalue.uncheck) {
-        var cb=this.input.querySelectorAll('li > label > input');
-        for(var i=0; i<cb.length; i++) {
-          cb[i].checked=false;
+    if((typeof avalue.options != 'undefined') && (avalue.options)) {
+      if((typeof avalue.options == 'object') && (avalue.options instanceof Array)) {
+        let options=[];
+        for(var i=0; i<avalue.options.length; i++) {
+          if(typeof avalue.options[i] == 'string') {
+            options.push({id: avalue.options[i], title: avalue.options[i]});
+          } else {
+            options.push(avalue.options[i]);
+          }
+        }
+        avalue.options=options;
+      }
+      this.options = avalue.options;
+      this.input.textContent = '';
+      for(let i=0; i<this.options.length; i++) {
+        let option = document.createElement('li');
+        option.className='list-group-item';
+        if(typeof this.options[i].opacity) {
+          option.style.filter='opacity('+this.options[i].opacity+'%)';
+        }
+        option.style.lineHeight = '2.7rem';
+        option.draggable=true;
+        this.input.appendChild(option);
+        var cb = document.createElement('input');
+        if(this.checkbox) {
+          var li = document.createElement('label');
+          li.className='custom-control custom-checkbox col-12 d-inline-block';
+          cb.onchange=this.inputClick;
+          cb.widget=this;
+          cb.type='checkbox';
+          cb.className='custom-control-input';
+          cb.id=this.options[i].id;
+          cb.value=this.options[i].id;
+          if(typeof this.options[i].checked != 'undefined') {
+            cb.checked=this.options[i].checked;
+          }
+          li.appendChild(cb);
+          var span = document.createElement('span');
+          span.className='custom-control-label';
+          span.textContent = this.options[i].title;
+          li.appendChild(span);
+          option.appendChild(li);
+          this.inputClick({target: cb});
+        } else {
+          option.className='small list-group-item';
+          var li = document.createElement('label');
+          li.className='custom-control col-12 d-inline-block';
+          li.textContent=this.options[i].title;
+          option.appendChild(li);
+          cb.type='hidden';
+          cb.id=this.options[i].id;
+          cb.value=this.options[i].id;
+          li.appendChild(cb);
+        }
+        if(typeof this.options[i].subtext != 'undefined') {
+          var br = document.createElement('br');
+          li.appendChild(br);
+          var span = document.createElement('span');
+          span.className='small';
+          span.textContent = this.options[i].subtitle;
+          li.appendChild(span);
+        }
+        li.style.paddingTop = '0rem';
+        li.style.paddingBottom = '0rem';
+        li.style.verticalAlign = 'middle';
+        li.style.lineHeight = '1.2rem';
+        li.style.overflow = 'hidden';
+        li.style.textOverflow = 'ellipsis';
+        li.style.whiteSpace = 'nowrap';
+        switch(this.columns) {
+          case 2: {
+            option.classList.add('col-12');
+            option.classList.add('col-md-6');
+          } break;
+          case 3: {
+            option.classList.add('col-12');
+            option.classList.add('col-md-6');
+            option.classList.add('col-lg-4');
+          } break;
+          case 4: {
+            option.classList.add('col-12');
+            option.classList.add('col-md-6');
+            option.classList.add('col-lg-4');
+            option.classList.add('col-xl-3');
+          } break;
+          default: option.classList.add('col-'+(12/this.columns));
+        }
+        if(typeof this.options[i].class != 'undefined') {
+          var classname=this.options[i].class.toLowerCase();
+          switch(classname) {
+            case 'primary':
+            case 'secondary':
+            case 'success':
+            case 'danger':
+            case 'warning':
+            case 'info':
+            case 'light':
+            case 'dark':
+            case 'link': {
+              option.classList.add('list-group-item-'+classname);
+            } break;
+          }
+        }
+        var rightbox = document.createElement('span');
+        rightbox.className='right list-group d-inline-block';
+        option.appendChild(rightbox);
+        if(this.hasremove) {
+          var removebtn = document.createElement('button');
+          removebtn.className='btn btn-danger';
+          removebtn.style.float='right';
+          removebtn.style.margin='0.2rem';
+          removebtn.style['margin-left']='0rem';
+          removebtn.style['margin-right']='0.35rem';
+          removebtn.style.width='2.3rem';
+          var removebtnicon=document.createElement('span');
+          removebtnicon.className='d-inline-block oi oi-trash';
+          removebtn.appendChild(removebtnicon);
+          removebtn.onclick=this.removeButton;
+          removebtn.widget=this;
+          rightbox.appendChild(removebtn);
+        }
+        if(this.hasedit) {
+          var editbtn = document.createElement('button');
+          editbtn.className='btn btn-info';
+          editbtn.style.float='right';
+          editbtn.style.margin='0.2rem';
+          editbtn.style['margin-left']='0rem';
+          editbtn.style['margin-right']='0.35rem';
+          editbtn.style.width='2.3rem';
+          var editbtnicon=document.createElement('span');
+          editbtnicon.className='d-inline-block oi oi-pencil';
+          editbtn.appendChild(editbtnicon);
+          editbtn.onclick=this.editButton;
+          editbtn.widget=this;
+          rightbox.appendChild(editbtn);
+        }
+        for(var j=0; j<this.customcontrols.length; j++) {
+          if(typeof widgets[this.customcontrols[j].class] != 'undefined') {
+            var val={};
+            var label=null;
+            var desc=null;
+            if(typeof this.customcontrols[j].initval != 'undefined') val=this.customcontrols[j].initval;
+            if(typeof this.customcontrols[j].label != 'undefined') label=this.customcontrols[j].label;
+            if(typeof this.customcontrols[j].desc != 'undefined') desc=this.customcontrols[j].desc;
+            val.id=cb.id+'_'+this.customcontrols[j].id;
+            var obj = new widgets[this.customcontrols[j].class](rightbox, val, label, desc);
+            if(typeof this.options[i][this.customcontrols[j].id] != 'undefined') {
+              if(typeof this.options[i][this.customcontrols[j].id] != 'object') this.options[i][this.customcontrols[j].id]={value: this.options[i][this.customcontrols[j].id]};
+              val=this.options[i][this.customcontrols[j].id];
+              obj.setValue(val);
+            }
+            obj.node.classList.add('d-inline-block');
+            obj.node.style.lineHeight = '2.0rem';
+            obj.node.style.float='right';
+            obj.node.style.margin='0.2rem';
+            obj.node.style['margin-left']='0rem';
+            obj.node.style['margin-right']='0.35rem';
+            if(typeof obj.onChange!='undefined') obj.onChange=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'change')};
+            if(typeof obj.onClick!='undefined') obj.onClick=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'click')};
+            if(typeof obj.onRemove!='undefined') obj.onRemove=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'remove')};
+            if(typeof obj.onAdd!='undefined') obj.onAdd=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'add')};
+          }
+        }
+        if(typeof this.options[i].badge != 'undefined') {
+          var span = document.createElement('span');
+          span.className="badge badge-pill right mr-2 mt-2";
+          if(typeof this.options[i].badgeclass != 'undefined') {
+            span.classList.add('badge-'+this.options[i].badgeclass);
+          } else {
+            span.classList.add('badge-secondary');
+          }
+          span.textContent=this.options[i].badge;
+          rightbox.appendChild(span);
         }
       }
-      for(var i=0; i<avalue.value.length; i++) {
-        var cb=this.input.querySelector('[id=\''+avalue.value[i].id+'\'');
+      setTimeout(function() { this.resize() }.bind(this), 100);
+    }
+    if(this.checkbox&&((avalue.uncheck)||((typeof avalue.value != 'undefined') && (avalue.value)))) {
+      let cb=this.input.querySelectorAll('li > label > input');
+      for(let i=0; i<cb.length; i++) {
+        cb[i].checked=false;
+      }
+    }
+    if((typeof avalue.value != 'undefined') && (avalue.value)) {
+      for(let i=0; i<avalue.value.length; i++) {
+        let cb=this.input.querySelector('[id=\''+avalue.value[i].id+'\'');
         if(cb) {
           if(this.checkbox) {
-            if(typeof avalue.value[i].checked != 'undefined') {
-              cb.checked=avalue.value[i].checked;
-              this.inputClick({target: cb});
+            if(typeof avalue.value[i].disabled != 'undefined') {
+              cb.disabled = avalue.value[i].disabled;
             }
+            if(typeof avalue.value[i].checked == 'undefined') {
+              cb.checked = true;
+            } else {
+              if(avalue.value[i].checked === true) {
+                cb.checked = true;
+              }
+              if(avalue.value[i].checked === false) {
+                cb.checked = false;
+              }
+              if(avalue.value[i].checked === null) {
+                cb.checked = false;
+                cb.indeterminate = true;
+              }
+            }
+            this.inputClick({target: cb});
           }
           if(typeof avalue.value[i].class != 'undefined') {
             var classname=avalue.value[i].class.toLowerCase();
@@ -1830,178 +2116,10 @@ widgets.list=class listWidget extends baseWidget {
               if(val) obj.widget.setValue(val);
             }
           }
-        } else {
-          addnew=true;
         }
       }
-      if(addnew) {
-        if(avalue.clean) this.input.textContent = '';
-        for(var i=0; i<avalue.value.length; i++) {
-          var option = document.createElement('li');
-          option.className='list-group-item';
-          if(typeof avalue.value[i].opacity) {
-            option.style.filter='opacity('+avalue.value[i].opacity+'%)';
-          }
-          option.style.lineHeight = '2.7rem';
-          option.draggable=true;
-          this.input.appendChild(option);
-          var cb = document.createElement('input');
-          if(this.checkbox) {
-            var li = document.createElement('label');
-            li.className='custom-control custom-checkbox col-12 d-inline-block';
-            cb.onchange=this.inputClick;
-            cb.widget=this;
-            cb.type='checkbox';
-            cb.className='custom-control-input';
-            cb.id=avalue.value[i].id;
-            cb.value=avalue.value[i].id;
-            if(typeof avalue.value[i].checked != 'undefined') {
-              cb.checked=avalue.value[i].checked;
-            }
-            li.appendChild(cb);
-            var span = document.createElement('span');
-            span.className='custom-control-label';
-            span.textContent = avalue.value[i].text;
-            li.appendChild(span);
-            option.appendChild(li);
-            this.inputClick({target: cb});
-          } else {
-            option.className='small list-group-item';
-            var li = document.createElement('label');
-            li.className='custom-control col-12 d-inline-block';
-            li.textContent=avalue.value[i].text;
-            option.appendChild(li);
-            cb.type='hidden';
-            cb.id=avalue.value[i].id;
-            cb.value=avalue.value[i].id;
-            li.appendChild(cb);
-          }
-          if(typeof avalue.value[i].subtext != 'undefined') {
-            var br = document.createElement('br');
-            li.appendChild(br);
-            var span = document.createElement('span');
-            span.className='small';
-            span.textContent = avalue.value[i].subtext;
-            li.appendChild(span);
-          }
-          li.style.paddingTop = '0rem';
-          li.style.paddingBottom = '0rem';
-          li.style.verticalAlign = 'middle';
-          li.style.lineHeight = '1.2rem';
-          li.style.overflow = 'hidden';
-          li.style.textOverflow = 'ellipsis';
-          li.style.whiteSpace = 'nowrap';
-          switch(this.columns) {
-            case 2: {
-              option.classList.add('col-12');
-              option.classList.add('col-md-6');
-            } break;
-            case 3: {
-              option.classList.add('col-12');
-              option.classList.add('col-md-6');
-              option.classList.add('col-lg-4');
-            } break;
-            case 4: {
-              option.classList.add('col-12');
-              option.classList.add('col-md-6');
-              option.classList.add('col-lg-4');
-              option.classList.add('col-xl-3');
-            } break;
-            default: option.classList.add('col-'+(12/this.columns));
-          }
-          if(typeof avalue.value[i].class != 'undefined') {
-            var classname=avalue.value[i].class.toLowerCase();
-            switch(classname) {
-              case 'primary':
-              case 'secondary':
-              case 'success':
-              case 'danger':
-              case 'warning':
-              case 'info':
-              case 'light':
-              case 'dark':
-              case 'link': {
-                option.classList.add('list-group-item-'+classname);
-              } break;
-            }
-          }
-          var rightbox = document.createElement('span');
-          rightbox.className='right list-group d-inline-block';
-          option.appendChild(rightbox);
-          if(this.hasremove) {
-            var removebtn = document.createElement('button');
-            removebtn.className='btn btn-danger';
-            removebtn.style.float='right';
-            removebtn.style.margin='0.2rem';
-            removebtn.style['margin-left']='0rem';
-            removebtn.style['margin-right']='0.35rem';
-            removebtn.style.width='2.3rem';
-            var removebtnicon=document.createElement('span');
-            removebtnicon.className='d-inline-block oi oi-trash';
-            removebtn.appendChild(removebtnicon);
-            removebtn.onclick=this.removeButton;
-            removebtn.widget=this;
-            rightbox.appendChild(removebtn);
-          }
-          if(this.hasedit) {
-            var editbtn = document.createElement('button');
-            editbtn.className='btn btn-info';
-            editbtn.style.float='right';
-            editbtn.style.margin='0.2rem';
-            editbtn.style['margin-left']='0rem';
-            editbtn.style['margin-right']='0.35rem';
-            editbtn.style.width='2.3rem';
-            var editbtnicon=document.createElement('span');
-            editbtnicon.className='d-inline-block oi oi-pencil';
-            editbtn.appendChild(editbtnicon);
-            editbtn.onclick=this.editButton;
-            editbtn.widget=this;
-            rightbox.appendChild(editbtn);
-          }
-          for(var j=0; j<this.customcontrols.length; j++) {
-            if(typeof widgets[this.customcontrols[j].class] != 'undefined') {
-              var val={};
-              var label=null;
-              var desc=null;
-              if(typeof this.customcontrols[j].initval != 'undefined') val=this.customcontrols[j].initval;
-              if(typeof this.customcontrols[j].label != 'undefined') label=this.customcontrols[j].label;
-              if(typeof this.customcontrols[j].desc != 'undefined') desc=this.customcontrols[j].desc;
-              val.id=cb.id+'_'+this.customcontrols[j].id;
-              var obj = new widgets[this.customcontrols[j].class](rightbox, val, label, desc);
-              if(typeof avalue.value[i][this.customcontrols[j].id] != 'undefined') {
-                if(typeof avalue.value[i][this.customcontrols[j].id] != 'object') avalue.value[i][this.customcontrols[j].id]={value: avalue.value[i][this.customcontrols[j].id]};
-                val=avalue.value[i][this.customcontrols[j].id];
-                obj.setValue(val);
-              }
-              obj.node.classList.add('d-inline-block');
-              obj.node.style.lineHeight = '2.0rem';
-              obj.node.style.float='right';
-              obj.node.style.margin='0.2rem';
-              obj.node.style['margin-left']='0rem';
-              obj.node.style['margin-right']='0.35rem';
-              if(typeof obj.onChange!='undefined') obj.onChange=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'change')};
-              if(typeof obj.onClick!='undefined') obj.onClick=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'click')};
-              if(typeof obj.onRemove!='undefined') obj.onRemove=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'remove')};
-              if(typeof obj.onAdd!='undefined') obj.onAdd=function(sender) {obj.node.parentNode.parentNode.parentNode.widget.controlAction(sender, 'add')};
-            }
-          }
-          if(typeof avalue.value[i].badge != 'undefined') {
-            var span = document.createElement('span');
-            span.className="badge badge-pill right mr-2 mt-2";
-            if(typeof avalue.value[i].badgeclass != 'undefined') {
-              span.classList.add('badge-'+avalue.value[i].badgeclass);
-            } else {
-              span.classList.add('badge-secondary');
-            }
-            span.textContent=avalue.value[i].badge;
-            rightbox.appendChild(span);
-          }
-        }
-        if(this.disabled) this.disable();
-      }
-      var w = this;
-      setTimeout(function() { w.resize() }, 100);
     }
+    if(this.disabled) this.disable();
     if(typeof avalue.id != 'undefined') {
       this.input.id=avalue.id;
       if(this.label) this.label.htmlFor=this.input.id;
@@ -2047,6 +2165,7 @@ widgets.list=class listWidget extends baseWidget {
       var rects = box.offsetLeft;
       label.style.width='calc( '+(rects-2)+'px - 1.5rem )';
     }
+    super.resize();
     return result;
   }
   disable() {
@@ -2061,7 +2180,7 @@ widgets.list=class listWidget extends baseWidget {
     }
     return true;
   }
-  disabled() {
+  isDisabled() {
     var result = this.disabled;
     var inputs = this.input.querySelectorAll('input');
     for(var i=0; i<inputs.length; i++) {
@@ -2106,196 +2225,206 @@ widgets.list=class listWidget extends baseWidget {
   }
 }
 
-widgets.togglelist=class togglelistWidget extends baseWidget {
-  constructor(parent, data, label, hint) {
-    super(parent,data,label,hint);
-    this.sorted=false;
-    this.three=false;
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className='form-group row';
-    this.onChange=null;
-    if(this.label) {
-      this.label.className = 'col-12 form-label';
-      this.node.appendChild(this.label);
-    }
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.className='input-group col-12';
-    this.input = document.createElement('ul');
-    this.input.className='list-group col-12';
-    this.input.widget=this;
+// widgets.togglelist=class togglelistWidget extends baseWidget {
+//   constructor(parent, data, label, hint) {
+//     super(parent,data,label,hint);
+//     this.sorted=false;
+//     this.three=false;
+//     this.node = document.createElement('div');
+//     this.node.widget = this;
+//     this.node.className='form-group col-12 col-md-6';
+//     if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+//     if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+//     this.onChange=null;
+//     if(this.label) {
+//       this.node.appendChild(this.label);
+//     }
+//     this.inputdiv = document.createElement('div');
+//     this.inputdiv.widget = this;
+//     this.inputdiv.className='input-group';
+//     this.input = document.createElement('ul');
+//     this.input.className='list-group';
+//     this.input.widget=this;
 
-    this.sortlist = new Sortable(this.input, {animation: 150, touchStartThreshold: 10, preventOnFilter: false, filter: function(e) {
-      if(this.el.widget.sorted) {
-        var item=e.target;
-        while(item.tagName!='LI') {
-          item=item.parentNode;
-        }
-        return !item.querySelector('input').checked;
-      } else {
-        return false;
-      }
-    }, draggable: 'li', onMove: function(e) {
-      if(this.el.widget.sorted) {
-        var item=e.related;
-        while(item.tagName!='LI') {
-          item=item.parentNode;
-        }
-        return item.querySelector('input').checked;
-      } else {
-        return true;
-      }
-    } });
-    this.inputdiv.appendChild(this.input);
-    if(typeof data != 'undefined') this.setValue(data);
-    this.node.appendChild(this.inputdiv);
-    this.setParent(parent);
-  }
-  inputClick(ev) {
-    if(ev.target.sorted) {
-      var dragDstEl = ev.target;
-      while(dragDstEl.parentNode.tagName!='UL')
-        dragDstEl = dragDstEl.parentNode;
-      var dragSrcEl = dragDstEl;
-      if(ev.target.checked) {
-        do {
-          if(dragDstEl.previousSibling) {
-            dragDstEl = dragDstEl.previousSibling;
-          } else {
-            $(dragDstEl).before(dragSrcEl);
-            return true;
-          }
-        } while(!dragDstEl.querySelector('input').checked);
-        $(dragDstEl).after(dragSrcEl);
-      } else {
-        do {
-          if(dragDstEl.nextSibling) {
-            dragDstEl = dragDstEl.nextSibling;
-          } else {
-            $(dragDstEl).after(dragSrcEl);
-            return true;
-          }
-        } while(dragDstEl.querySelector('input').checked);
-          $(dragDstEl).before(dragSrcEl);
-      }
-    }
-    return true;
-  }
-  setValue(avalue) {
-    if(typeof avalue.checkbox != 'undefined') {
-      $(this.input).on('change', 'input', this.inputClick);
-    }
-    if(typeof avalue == 'string') {
-      avalue = {value: [{id: avalue, text: avalue, checked: true}]};
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.sorted!= 'undefined') {
-      this.sorted=(avalue.sorted==true);
-    }
-    if(typeof avalue.three!= 'undefined') {
-      this.three=(avalue.three==true);
-    }
-    if(typeof avalue.clean== 'undefined') {
-      avalue.clean=false;
-    }
-    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='togglelist-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.value != 'undefined') {
-      var addnew=false;
-      for(var i=0; i<avalue.value.length; i++) {
-        var cb=this.input.querySelector('[id=\''+avalue.value[i].id+'\'');
-        if(cb) {
-          if(typeof avalue.value[i].checked != 'undefined') {
-            cb.checked=avalue.value[i].checked;
-            this.inputClick({target: cb});
-          }
-          if(typeof avalue.value[i].class != 'undefined') {
-            var classname=avalue.value[i].class.toLowerCase();
-            switch(classname) {
-              case 'primary':
-              case 'secondary':
-              case 'success':
-              case 'danger':
-              case 'warning':
-              case 'info':
-              case 'light':
-              case 'dark':
-              case 'link': {
-                cb.parentNode.parentNode.className='list-group-item';
-                if(!this.checkbox) cb.parentNode.parentNode.classList.add('small');
-                cb.parentNode.parentNode.classList.add('list-group-item-'+classname);
-              } break;
-            }
-          }
-        } else {
-          addnew=true;
-        }
-      }
-      if(addnew) {
-        if(avalue.clean||(avalue.value.length>1)) this.input.textContent = '';
-        for(var i=0; i<avalue.value.length; i++) {
-          var option = document.createElement('li');
-          option.className='list-group-item small pt-2 pb-2 pl-3 pr-3';
-          option.draggable=true;
-          this.input.appendChild(option);
-          option.textContent=avalue.value[i].text;
-          if(typeof avalue.value[i].checked == 'undefined') avalue.value[i].checked=false;
-          option.checkbox=new widgets.checkbox(option, {value: avalue.value[i].checked, id: avalue.value[i].id, three: this.three, toggle: true, large: this.three, right: true});
-          this.inputClick({target: option.checkbox.input});
-          option.checkbox.onChange=this.toggleChange;
+//     this.sortlist = new Sortable(this.input, {animation: 150, touchStartThreshold: 10, preventOnFilter: false, filter: function(e) {
+//       if(this.el.widget.sorted) {
+//         var item=e.target;
+//         while(item.tagName!='LI') {
+//           item=item.parentNode;
+//         }
+//         return !item.querySelector('input').checked;
+//       } else {
+//         return false;
+//       }
+//     }, draggable: 'li', onMove: function(e) {
+//       if(this.el.widget.sorted) {
+//         var item=e.related;
+//         while(item.tagName!='LI') {
+//           item=item.parentNode;
+//         }
+//         return item.querySelector('input').checked;
+//       } else {
+//         return true;
+//       }
+//     } });
+//     if(typeof data != 'undefined') this.setValue(data);
+//     if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+//       this.inputdiv = this.input;
+//       this.node = this.input;
+//     } else {
+//       this.inputdiv.appendChild(this.input);
+//       this.node.appendChild(this.inputdiv);
+//     }
+//     if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+//       this.node.className = 'custom-control pl-0';
+//     }
+//     this.setParent(parent);
+//   }
+//   inputClick(ev) {
+//     if(ev.target.sorted) {
+//       var dragDstEl = ev.target;
+//       while(dragDstEl.parentNode.tagName!='UL')
+//         dragDstEl = dragDstEl.parentNode;
+//       var dragSrcEl = dragDstEl;
+//       if(ev.target.checked) {
+//         do {
+//           if(dragDstEl.previousSibling) {
+//             dragDstEl = dragDstEl.previousSibling;
+//           } else {
+//             $(dragDstEl).before(dragSrcEl);
+//             return true;
+//           }
+//         } while(!dragDstEl.querySelector('input').checked);
+//         $(dragDstEl).after(dragSrcEl);
+//       } else {
+//         do {
+//           if(dragDstEl.nextSibling) {
+//             dragDstEl = dragDstEl.nextSibling;
+//           } else {
+//             $(dragDstEl).after(dragSrcEl);
+//             return true;
+//           }
+//         } while(dragDstEl.querySelector('input').checked);
+//           $(dragDstEl).before(dragSrcEl);
+//       }
+//     }
+//     return true;
+//   }
+//   setValue(avalue) {
+//     if(typeof avalue.checkbox != 'undefined') {
+//       $(this.input).on('change', 'input', this.inputClick);
+//     }
+//     if(typeof avalue == 'string') {
+//       avalue = {value: [{id: avalue, text: avalue, checked: true}]};
+//     } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
+//       avalue = {value: avalue};
+//     }
+//     if(typeof avalue.sorted!= 'undefined') {
+//       this.sorted=(avalue.sorted==true);
+//     }
+//     if(typeof avalue.three!= 'undefined') {
+//       this.three=(avalue.three==true);
+//     }
+//     if(typeof avalue.clean== 'undefined') {
+//       avalue.clean=false;
+//     }
+//     if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='togglelist-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+//     if(typeof avalue.value != 'undefined') {
+//       var addnew=false;
+//       for(var i=0; i<avalue.value.length; i++) {
+//         var cb=this.input.querySelector('[id=\''+avalue.value[i].id+'\'');
+//         if(cb) {
+//           if(typeof avalue.value[i].checked != 'undefined') {
+//             cb.checked=avalue.value[i].checked;
+//             this.inputClick({target: cb});
+//           }
+//           if(typeof avalue.value[i].class != 'undefined') {
+//             var classname=avalue.value[i].class.toLowerCase();
+//             switch(classname) {
+//               case 'primary':
+//               case 'secondary':
+//               case 'success':
+//               case 'danger':
+//               case 'warning':
+//               case 'info':
+//               case 'light':
+//               case 'dark':
+//               case 'link': {
+//                 cb.parentNode.parentNode.className='list-group-item';
+//                 if(!this.checkbox) cb.parentNode.parentNode.classList.add('small');
+//                 cb.parentNode.parentNode.classList.add('list-group-item-'+classname);
+//               } break;
+//             }
+//           }
+//         } else {
+//           addnew=true;
+//         }
+//       }
+//       if(addnew) {
+//         if(avalue.clean||(avalue.value.length>1)) this.input.textContent = '';
+//         for(var i=0; i<avalue.value.length; i++) {
+//           var option = document.createElement('li');
+//           option.className='list-group-item small pt-2 pb-2 pl-3 pr-3';
+//           option.draggable=true;
+//           this.input.appendChild(option);
+//           option.textContent=avalue.value[i].title;
+//           if(typeof avalue.value[i].checked == 'undefined') avalue.value[i].checked=false;
+//           option.checkbox=new widgets.checkbox(option, {value: avalue.value[i].checked, inline: true, id: avalue.value[i].id, three: this.three, toggle: true, large: this.three, right: true});
+//           this.inputClick({target: option.checkbox.input});
+//           option.checkbox.onChange=this.toggleChange;
 
-          if(typeof avalue.value[i].class != 'undefined') {
-            var classname=avalue.value[i].class.toLowerCase();
-            switch(classname) {
-              case 'primary':
-              case 'secondary':
-              case 'success':
-              case 'danger':
-              case 'warning':
-              case 'info':
-              case 'light':
-              case 'dark':
-              case 'link': {
-                option.classList.add('list-group-item-'+classname);
-              } break;
-            }
-          }
-        }
-      }
-    }
-    if(typeof avalue.id != 'undefined') {
-      this.input.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.input.id;
-    }
-    return true;
-  }
-  toggleChange(sender) {
-    var widget = sender.node.parentNode.parentNode.widget;
-    if(widget.onChange) widget.onChange(widget, {id: sender.getID(), value: sender.getValue()});
-  }
-  disable() {
-    this.input.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.input.disabled;
-  }
-  enable() {
-    this.input.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.input.id;
-  }
-  getValue() {
-    var result = [];
-    var elements = this.input.querySelectorAll('input');
-    for(var i=0; i<elements.length; i++) {
-      result.push({id: elements[i].widget.getID(), value: elements[i].widget.getValue()});
-    }
-    return result;
-  }
-}
+//           if(typeof avalue.value[i].class != 'undefined') {
+//             var classname=avalue.value[i].class.toLowerCase();
+//             switch(classname) {
+//               case 'primary':
+//               case 'secondary':
+//               case 'success':
+//               case 'danger':
+//               case 'warning':
+//               case 'info':
+//               case 'light':
+//               case 'dark':
+//               case 'link': {
+//                 option.classList.add('list-group-item-'+classname);
+//               } break;
+//             }
+//           }
+//         }
+//       }
+//     }
+//     if(typeof avalue.id != 'undefined') {
+//       this.input.id=avalue.id;
+//       if(this.label) this.label.htmlFor=this.input.id;
+//     }
+//     return true;
+//   }
+//   toggleChange(sender) {
+//     var widget = sender.node.parentNode.parentNode.widget;
+//     if(widget.onChange) widget.onChange(widget, {id: sender.getID(), value: sender.getValue()});
+//   }
+//   disable() {
+//     this.input.disabled=true;
+//     return true;
+//   }
+//   isDisabled() {
+//     return this.input.disabled;
+//   }
+//   enable() {
+//     this.input.disabled=false;
+//     return true;
+//   }
+//   getID() {
+//     return this.input.id;
+//   }
+//   getValue() {
+//     var result = [];
+//     var elements = this.input.querySelectorAll('input');
+//     for(var i=0; i<elements.length; i++) {
+//       result.push({id: elements[i].widget.getID(), value: elements[i].widget.getValue()});
+//     }
+//     return result;
+//   }
+// }
 
 widgets.tree=class treeWidget extends baseWidget {
   constructor(parent, data, label, hint) {
@@ -2303,18 +2432,31 @@ widgets.tree=class treeWidget extends baseWidget {
     this.onUnselect = null;
     this.onSelect = null;
     this.onChange = null;
+    this.onTestSelect = null;
     this.options = [];
     this.searchmode=null;
     this.search=false;
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
     this.label.classList.remove('mb-md-0');
     this.input = document.createElement('div');
-    this.input.className='col-12';
+    this.input.className='';
     this.input.widget=this;
-    this.node.appendChild(this.input);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.input;
+      this.node.classList.remove('col-12');
+      this.node.classList.remove('col-md-6');
+      this.node.classList.add('col');
+    } else {
+      this.node.appendChild(this.input);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
     this.tree = $(this.input)
                   .bind('select', this.treeSelect)
                   .bind('unselect', this.treeUnselect)
@@ -2323,13 +2465,31 @@ widgets.tree=class treeWidget extends baseWidget {
                     uiLibrary: 'bootstrap4',
                     border: 'true',
                     imageCssClassField: 'icon',
-                    textField: 'text',
+                    textField: 'title',
                     childrenField: 'value',
                     primaryKey: 'id',
                     cascadeCheck: false,
+                    selectionType: ((typeof data.multiple != 'undefined') && (data.multiple))?'multiple':'single',
                     checkboxes: ((typeof data.checkbox != 'undefined') && (data.checkbox))
                 });
     this.tree.widget=this;
+    this.onDropFiles = null;
+
+    $(this.input).on('drag dragstart dragend dragover dragenter dragleave drop', function(e) {
+      e.preventDefault();
+      //e.stopPropagation();
+    })
+    .on('dragover dragenter', function(e) {
+      e.currentTarget.widget.input.classList.add('dragover');
+    })
+    .on('dragleave dragend drop', function(e) {
+      e.currentTarget.widget.input.classList.remove('dragover');
+    })
+    .on('drop', function(e) {
+      var droppedFiles = e.originalEvent.dataTransfer.files;
+      if(e.currentTarget.widget.onDropFiles) e.currentTarget.widget.onDropFiles(e.currentTarget.widget, droppedFiles);
+    });
+
     if(typeof data != 'undefined') this.setValue(data);
     this.setParent(parent);
   }
@@ -2343,7 +2503,9 @@ widgets.tree=class treeWidget extends baseWidget {
   }
   treeChange(sender, item, record, state) {
     var sender=sender.currentTarget.widget;
-    if(record.id.indexOf('#')==-1) {
+    let result = true;
+    if(sender.onTestSelect) result = sender.onTestSelect(sender, record);
+    if(result) {
       sender.tree.unbind('checkboxChange');
       var node = sender.tree.getNodeById(record.id);
       var checkednode = node;
@@ -2367,7 +2529,9 @@ widgets.tree=class treeWidget extends baseWidget {
         var child=sender.tree.getChildren(checkednode, true);
         var checked=sender.tree.getCheckedNodes();
         for(var i=0; i<child.length; i++) {
-          if(child[i].indexOf('#')==-1) {
+          result = true;
+          if(sender.onTestSelect) result = sender.onTestSelect(sender, sender.tree.getDataById(child[i]));
+          if(result) {
             if(checked.indexOf(child[i])==-1) sender.tree.check(sender.tree.getNodeById(child[i]));
           }
         }
@@ -2386,23 +2550,23 @@ widgets.tree=class treeWidget extends baseWidget {
           }
           node.find('> div input[type=checkbox]').prop('indeterminate', anycheck);
         };
-        var child=sender.tree.getChildren(checkednode, true);
+        let child=sender.tree.getChildren(checkednode, true);
         for(var i=0; i<child.length; i++) {
-          if(child[i].indexOf('#')==-1) sender.tree.uncheck(sender.tree.getNodeById(child[i]));
+          result = true;
+          if(sender.onTestSelect) result = sender.onTestSelect(sender, sender.tree.getDataById(child[i]));
+          if(result) {
+            sender.tree.uncheck(sender.tree.getNodeById(child[i]));
+          }
         }
       }
       sender.tree.bind('checkboxChange', sender.treeChange);
     }
-    if(sender.onChange) sender.onChange(sender, record, state);
+    if(sender.onChange) result = sender.onChange(sender, record, state);
   }
   setValue(avalue) {
     if(avalue==null) avalue={};
     if(typeof avalue == 'string') {
-      if(this.checkbox) {
-        avalue = {value: [{id: avalue, text: avalue, checked: true}]};
-      } else {
-        avalue = {value: [{id: avalue, text: avalue}]};
-      }
+      avalue = {value: [{id: avalue}]};
     } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
       avalue = {value: avalue};
     }
@@ -2410,35 +2574,36 @@ widgets.tree=class treeWidget extends baseWidget {
       this.checkbox=avalue.checkbox;
     }
     if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='tree-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.uncheck == 'undefined') {
-      avalue.uncheck=false;
+    if((typeof avalue.draggable != 'undefined')) {
+      this.draggable = avalue.draggable;
+    }
+    if(typeof avalue.height != 'undefined') {
+      this.input.childNodes[0].style.height = avalue.height;
+      this.input.childNodes[0].style.overflowY = 'auto';
+      this.input.childNodes[0].classList.add('tree-control');
+    }
+    if(typeof avalue.options != 'undefined') {
+      this.options = avalue.options;
+      this.tree.render(this.options);
     }
     if(typeof avalue.value != 'undefined') {
-      if(avalue.value==null) avalue.value=[];
+      if(avalue.value == null) avalue.value = [];
       for(var i=0; i<avalue.value.length; i++) {
         if(typeof avalue.value[i] == 'string') {
-          if(this.checkbox) {
-            avalue.value[i] = {id: avalue.value[i], text: avalue.value[i], checked: true};
-          } else {
-            avalue.value[i] = {id: avalue.value[i], text: avalue.value[i]};
-          }
+          avalue.value[i] = {id: avalue.value[i]};
         }
       }
-      var addnew=false;
-      for(var i=0; i<avalue.value.length; i++) {
-        var cb=this.tree.getNodeById(avalue.value[i].id);
-        if(!cb) {
-          addnew=true;
+      if(this.checkbox) {
+        this.tree.uncheckAll();
+        for(var i=0; i<avalue.value.length; i++) {
+          var node = this.tree.getNodeById(avalue.value[i].id);
+          this.tree.check(node);
         }
-      }
-      if(addnew) {
-        this.tree.render(avalue.value);
       } else {
-        if(this.checkbox) {
-          if(avalue.uncheck) this.tree.uncheckAll();
-          for(var i=0; i<avalue.value.length; i++) {
-            if(avalue.value[i].checked) this.tree.check(this.tree.getNodeById(avalue.value[i].id));
-          }
+        this.tree.unselectAll();
+        for(var i=0; i<avalue.value.length; i++) {
+          var node = this.tree.getNodeById(avalue.value[i].id);
+          this.tree.select(node);
         }
       }
     }
@@ -2452,7 +2617,7 @@ widgets.tree=class treeWidget extends baseWidget {
     if(!this.tree.find('li').hasClass('disabled')) this.tree.disableAll();
     return true;
   }
-  disabled() {
+  isDisabled() {
     return this.tree.find('li').hasClass('disabled');
   }
   enable() {
@@ -2477,359 +2642,423 @@ widgets.tree=class treeWidget extends baseWidget {
 */
 widgets.collection=class collectionWidget extends baseWidget {
   constructor(parent, data, label, hint) {
-    super(parent,data);
+    super(parent,data,label,hint);
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='row';
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.className='col-12';
-    this.inputdiv.widget=this;
-    this.node.appendChild(this.inputdiv);
-    this.setParent(parent);
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+    if(this.label) {
+      this.node.appendChild(this.label);
+    }
+    this.setValue.calls = [];
+    this.options = [];
+    this.select = null;
+    this.entry = null;
     this.onAdd = null;
     this.onRemove = null;
     this.onChange = null;
-    this.select = new widgets['select'](this.inputdiv, {search: false}, label, hint);
-    this.list = new widgets['list'](this.inputdiv, {checkbox: false, remove: true});
-    this.addbtn = document.createElement('button');
-    this.addbtn.className='btn btn-success';
-    this.addbtn.widget=this;
-    this.addbtnicon=document.createElement('span');
-    this.addbtnicon.className='d-inline-block d-lg-none oi oi-plus';
-    this.addbtnlabel=document.createElement('span');
-    this.addbtnlabel.className='d-none d-lg-inline-block';
-    this.addbtnlabel.textContent=_('add','Добавить');
-    this.addbtn.appendChild(this.addbtnicon);
-    this.addbtn.appendChild(this.addbtnlabel);
-    this.select.inputdiv.appendChild(this.addbtn);
-    this.select.inputdiv.className='col-12 col-lg-7 input-group';
-    this.addbtn.onclick=this.listAdd;
+    this.inputdiv = document.createElement('div');
+    this.inputdiv.className='form-group';
+    this.node.appendChild(this.inputdiv);
+    this.sortlist = new Sortable(this.inputdiv, {animation: 150, touchStartThreshold: 10, preventOnFilter: false, filter: function(e) {
+      return false;
+    }, draggable: 'div.input-group', onMove: function(e) {
+      var result=true;
+      return result;
+    } });
+    this.setParent(parent);
+    this.hide();
     if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.list.onRemove=this.listRemove;
-    this.list.onChange=this.listChange;
   }
-  listRemove(sender, item) {
-    sender=sender.node.parentNode.widget;
+  async createSelect(value) {
+    var inputdiv = new widgets.section(null, {});
+    inputdiv.widget = this;
+    inputdiv.node.classList.add('input-group');
+    if(this.select) {
+      await require(this.select, inputdiv, value);
+    } else {
+      inputdiv.data = new widgets.select(inputdiv, {search: false, value: value, inline: true});
+    }
+    inputdiv.btn = new widgets.button(inputdiv, {id: 'btn', class: 'success', icon: 'oi oi-plus'}, '');
+    inputdiv.btn.entry = inputdiv;
+    inputdiv.btn.onClick=this.newEntry;
+    inputdiv.btn.node.style.alignSelf = 'end';
+    return inputdiv;
+  }
+  async createEntry(value) {
+    var inputdiv = new widgets.section(null, {});
+    inputdiv.widget = this;
+    inputdiv.node.classList.add('input-group');
+    inputdiv.btn = new widgets.button(inputdiv, {id: 'btn', class: 'danger', icon: 'oi oi-minus'}, '');
+    inputdiv.btn.entry = inputdiv;
+    inputdiv.btn.onClick=this.removeEntry;
+    inputdiv.btn.node.style.alignSelf = 'end';
+    if((typeof value == 'string') && (this.options.length > 0)) {
+      let id = findById(this.options, value);
+      if(id != -1) value = this.options[id];
+    }
+    if(this.entry) {
+      await require(this.entry, inputdiv, value);
+    } else {
+      inputdiv.data = new widgets.input(inputdiv, {value: (typeof value == 'string')?value:value.title, inline: true});
+      inputdiv.data.disable();
+    }
+    inputdiv.btn.setParent(inputdiv);
+    return inputdiv;
+  }
+  getEntry(sender) {
+    let actiondata = null;
+    if(typeof sender.data != 'undefined') actiondata = sender.data.getValue();
+    else actiondata = sender.view.getValue();
+    return actiondata;
+  }
+  removeEntry(sender) {
+    var parent = sender.entry.node.parentNode;
+    parent.removeChild(sender.entry.node);
+    return false;
+  }
+  async newEntry(sender) {
     var result = true;
-    if(sender.onRemove) result = sender.onRemove(sender, item);
-    if(result) sender.select.setValue([item]);
-    sender.addbtn.disabled=sender.select.getValue().length==0;
-    return result;
-  }
-  listChange(sender) {
-    sender=sender.node.parentNode.widget;
-    var result = true;
-    if(sender.onChange) result = sender.onChange(sender);
-    return result;
-  }
-  listAdd(sender) {
-    sender=sender.target.widget;
-    var val=sender.select.getValue();
-    var option=sender.select.input.querySelector('option:checked');
-    if(option) {
-      var result = true;
-      if(sender.onAdd) result = sender.onAdd(sender, {id: val, text: option.textContent});
-      if(result) {
-        sender.list.setValue([{id: val, text: option.textContent}]);
-        var j=findById(sender.select.options, val);
-        if(j!=-1) sender.select.options.splice(j,1);
-        option.parentNode.removeChild(option);
-        sender.addbtn.disabled=sender.select.getValue().length==0;
+    var entry = await sender.entry.widget.createEntry(sender.entry.widget.getEntry(sender.entry));
+    entry.widget=sender.entry.widget;
+    entry.setParent(sender.entry.widget.inputdiv);
+    if(!(sender.entry.widget.entry && !sender.entry.widget.select)) {
+      let option = null;
+      if(sender.entry.widget.options.length>0) option = sender.entry.widget.options[0];
+      if(typeof sender.entry.data != 'undefined') {
+        sender.entry.data.setValue(option);
+      } else {
+        sender.entry.view.setValue(option);
       }
     }
+    return result;
+  }
+  setValue(avalue) {
+    let promise = Promise.resolve({then: async resolve => {
+      await Promise.all(this.setValue.calls);
+      this.setValue.calls.push(promise);
+      if(typeof avalue == 'string') {
+        avalue = {value: [avalue]};
+      }
+      if((typeof avalue == 'object')&&(avalue instanceof Array)) {
+        avalue = {value: avalue};
+      } else if((typeof avalue == 'object')&&(typeof avalue.value == 'undefined')) {
+        avalue = {value: avalue};
+      }
+      if((typeof avalue.value == 'object')&&!(avalue.value instanceof Array)) {
+        let newvalue = [];
+        for(let i in avalue.value) {
+          newvalue.push({key: i, value: avalue.value[i]});
+        }
+        avalue.value = newvalue;
+      }
+      if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='collection-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+      if(typeof avalue.id != 'undefined') {
+        this.inputdiv.id=avalue.id;
+        if(this.label) this.label.htmlFor=this.inputdiv.id;
+      }
+      if(typeof avalue.entry != 'undefined') this.entry = avalue.entry;
+      if(typeof avalue.select != 'undefined') this.select = avalue.select;
+      if(typeof avalue.options != 'undefined') {
+        this.options = avalue.options;
+        if(!this.entry || (this.entry && this.select)) {
+          if(this.options.length>0) this.show();
+          else this.hide();
+        } else this.show();
+      }
+      if(typeof avalue.value != 'undefined') {
+        if(this.entry && !this.select) this.show();
+        this.inputdiv.textContent = '';
+        if(!this.entry || (this.entry && this.select)) {
+          let select = await this.createSelect(this.options);
+          select.widget = this;
+          select.setParent(this.inputdiv);
+        }
+        let count = 0;
+        for(var i in avalue.value) {
+          let entry = await this.createEntry(avalue.value[i]);
+          entry.widget=this;
+          entry.setParent(this.inputdiv);
+          count++;
+        }
+        if(this.entry && !this.select && (count==0)) {
+          let entry = null;
+          let option = null;
+          if(this.options.length>0) option = this.options[0];
+          entry = await this.createEntry(option);
+          entry.widget=this;
+          entry.setParent(this.inputdiv);
+        }
+        if(this.entry && !this.select) {
+          this.inputdiv.childNodes[0].widget.btn.setValue({onClick: this.newEntry, class: 'success', icon: 'oi oi-plus'});
+        }
+      }
+      this.setValue.calls.splice(this.setValue.calls.indexOf(promise),1);
+      resolve(true);
+    }});
+    return true;
+  }
+  disable() {
+    var nodes = this.node.querySelectorAll('div');
+    for(var i=0; i<nodes.length; i++) {
+      if(nodes[i].widget instanceof baseWidget) nodes[i].widget.disable();
+    }
+    return true;
+  }
+  disabled() {
+    return this.inputdiv.btn.disabled;
+  }
+  enable() {
+    var nodes = this.node.querySelectorAll('div');
+    for(var i=0; i<nodes.length; i++) {
+      if(nodes[i].widget instanceof baseWidget) nodes[i].widget.enable();
+    }
+    return true;
+  }
+  getID() {
+    return this.inputdiv.id;
+  }
+  getValue() {
+    var result=[];
+    for(var i=(this.entry && !this.select)?0:1; i<this.inputdiv.childNodes.length; i++) {
+      result.push(this.getEntry(this.inputdiv.childNodes[i].widget));
+    }
+    return result;
   }
   resize() {
-    if(typeof this.select!='undefined') this.select.resize();
-    if(typeof this.list!='undefined') this.list.resize();
+    for(var i=0; i<this.inputdiv.childNodes.length; i++) {
+      this.inputdiv.childNodes[i].widget.resize();
+    }
+    super.resize();
     return true;
   }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      avalue = {value: [{id: avalue, text: avalue, checked: true}]};
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value == 'undefined') avalue.value=[];
-    if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='collection-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') {
-      this.inputdiv.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.inputdiv.id;
-    }
-    if(typeof avalue.clean== 'undefined') {
-      avalue.clean=false;
-    }
-    for(var i=0; i<avalue.value.length; i++) {
-      if(typeof avalue.value[i] == 'string') avalue.value[i]={id: avalue.value[i], text: avalue.value[i], checked: true};
-    }
-    var avaliable = [];
-    var selected = [];
-    var allitems = [];
-    if(!avalue.clean) allitems=this.select.options.concat(this.list.getOptions());
-    for(var i=0; i<allitems.length; i++) {
-       var j=findById(avalue.value, allitems[i].id);
-       if(j!=-1) {
-         if((typeof avalue.value[j].checked != 'indefined')&&avalue.value[j].checked) {
-           selected.push(allitems[i]);
-         } else {
-           avaliable.push(allitems[i]);
-         }
-       } else {
-         avaliable.push(allitems[i]);
-       }
-    }
-    for(var i=0; i<avalue.value.length; i++) {
-      var j=findById(allitems, avalue.value[i].id);
-      if(j==-1) {
-        if((typeof avalue.value[i].checked != 'undefined')&&avalue.value[i].checked) {
-          selected.push(avalue.value[i]);
-        } else {
-          avaliable.push(avalue.value[i]);
-        }
-      }
-    }
-    if(avaliable.length>0) avaliable[0].checked=true;
-    this.addbtn.disabled=avaliable.length==0;
-    this.select.setValue({value: avaliable, clean: true});
-    this.list.setValue({value: selected, clean: true});
-    var w=this;
-    setTimeout(function() { w.resize() }, 100);
-    return true;
-  }
-  disable() {
-    this.select.disable();
-    this.list.disable();
-    this.addbtn.disabled=true;
-    return true;
-  }
-  disabled() {
-    return this.select.disabled()||this.list.disabled();
-  }
-  enable() {
-    this.select.enable();
-    this.list.enable();
-    this.addbtn.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.inputdiv.id;
-  }
-  getValue() {
-    return this.list.getValue();
-  }
-  simplify() {
-    this.select.label.classList.remove('col');
-    this.select.label.classList.remove('mb-md-0');
-    this.select.label.classList.add('col-12');
-    this.select.inputdiv.classList.remove('col-lg-7');
-    return true;
+  show() {
+    if(!this.entry || (this.entry && this.select)) {
+      if(this.options.length>0) super.show();
+    } else super.show();
   }
 }
 
-widgets.iplist=class iplistWidget extends baseWidget {
-  constructor(parent, data, label, hint) {
-    super(parent,data,label,hint);
-    this.pairval = false;
-    this.node = document.createElement('div');
-    this.node.widget = this;
-    this.node.className = 'form-group row';
-    if(this.label) {
-      this.label.className = 'col-12 form-label';
-      this.node.appendChild(this.label);
-    }
-    this.inputdiv = document.createElement('div');
-    this.inputdiv.className = 'input-group col-12';
-    this.inputdiv.widget = this;
-    this.node.appendChild(this.inputdiv);
-    this.setParent(parent);
+// widgets.iplist=class iplistWidget extends baseWidget {
+//   constructor(parent, data, label, hint) {
+//     super(parent,data,label,hint);
+//     this.pairval = false;
+//     this.node = document.createElement('div');
+//     this.node.widget = this;
+//     this.node.className = 'form-group col-12 col-md-6';
+//     if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+//     if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+//     if(this.label) {
+//       this.label.className = 'form-label';
+//       this.node.appendChild(this.label);
+//     }
+//     this.inputdiv = document.createElement('div');
+//     this.inputdiv.className = 'input-group';
+//     this.inputdiv.widget = this;
+//     if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+//       this.node = this.inputdiv;
+//       this.node.classList.remove('col-12');
+//       this.node.classList.remove('col-md-6');
+//       this.node.classList.add('col');
+//     } else {
+//       this.node.appendChild(this.inputdiv);
+//     }
+//     if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+//       this.node.className = 'custom-control pl-0';
+//     }
+//     this.setParent(parent);
 
-    this.input = document.createElement('input');
-    this.input.type = 'text';
-    this.input.className = 'form-control';
-    this.input.value = '192.168.0.0';
-    this.input.pattern = '([0-9]{1,3}\\.){0,3}[0-9]{0,3}';
-    this.input.onkeypress = this.inputKeypress;
-    this.inputdiv.appendChild(this.input);
+//     this.input = document.createElement('input');
+//     this.input.type = 'text';
+//     this.input.className = 'form-control';
+//     this.input.value = '192.168.0.0';
+//     this.input.pattern = '([0-9]{1,3}\\.){0,3}[0-9]{0,3}';
+//     this.input.onkeypress = this.inputKeypress;
+//     this.inputdiv.appendChild(this.input);
 
-    this.select = document.createElement('select');
-    this.select.className='custom-select';
-    var items = [0,8,12,16,24,25,27,29,32,1,2,3,4,5,6,7,9,10,11,13,14,15,17,18,19,20,21,22,23,26,28,30];
-    for(var i=0; i<items.length; i++) {
-      var option = document.createElement('option');
-      option.text=items[i];
-      this.select.appendChild(option);
-    }
-    this.select.value=24;
-    this.inputdiv.appendChild(this.select);
+//     this.select = document.createElement('select');
+//     this.select.className='custom-select';
+//     var items = [0,8,12,16,24,25,27,29,32,1,2,3,4,5,6,7,9,10,11,13,14,15,17,18,19,20,21,22,23,26,28,30];
+//     for(var i=0; i<items.length; i++) {
+//       var option = document.createElement('option');
+//       option.text=items[i];
+//       this.select.appendChild(option);
+//     }
+//     this.select.value=24;
+//     this.inputdiv.appendChild(this.select);
 
-    this.addbtn = document.createElement('button');
-    this.addbtn.className = 'btn btn-secondary oi oi-plus';
-    this.addbtn.style.minWidth='2.4rem';
-    this.addbtn.style.top='0px';
-    this.addbtn.widget = this;
-    this.addbtn.onclick=this.ipAdd;
-    this.inputdiv.appendChild(this.addbtn);
+//     this.addbtn = document.createElement('button');
+//     this.addbtn.className = 'btn btn-secondary oi oi-plus';
+//     this.addbtn.style.minWidth='2.4rem';
+//     this.addbtn.style.top='0px';
+//     this.addbtn.widget = this;
+//     this.addbtn.onclick=this.ipAdd;
+//     this.inputdiv.appendChild(this.addbtn);
 
-    if((typeof data != 'undefined') && data ) this.setValue(data);
-  }
-  inputKeypress(sender) {
-    var BACKSPACE = 8;
-    var DELETE = 46;
-    var TAB = 9;
-    var LEFT = 37 ;
-    var UP = 38 ;
-    var RIGHT = 39 ;
-    var DOWN = 40 ;
-    var END = 35 ;
-    var HOME = 35 ;
-    var result = false;
-    // Checking backspace and delete  
-    if(sender.keyCode == BACKSPACE || sender.keyCode == DELETE || sender.keyCode == TAB 
-        || sender.keyCode == LEFT || sender.keyCode == UP || sender.keyCode == RIGHT || sender.keyCode == DOWN)  {
-        result = true;
-    }
-    if(sender.target.pattern) {
-      var expr=RegExp('^'+sender.target.pattern+'$','g');
-      result = expr.test(sender.target.value.substr(0,sender.target.selectionStart)+sender.key+sender.target.value.substr(sender.target.selectionEnd));
-    } else result = true;
-    return result;
-  }
-  ipRemove(sender) {
-    var elem=sender.target.parentNode;
-    elem.parentNode.removeChild(elem);
-    return true;
-  }
-  ipAdd(sender) {
-    sender=sender.target.widget;
-    var val=sender.input.value;
-    var option=sender.select.value;
-    sender.setValue([{ip: val, prefix: option}]);
-    sender.input.value='192.168.0.0';
-    sender.select.value=24;
-  }
-  setValue(avalue) {
-    if(typeof avalue == 'string') {
-      var ip=avalue.split('/');
-      if(typeof ip[1] == 'undefined') ip[1]=32;
-      avalue = {value: [{ip: ip[0], prefix: ip[1]}]};
-    } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
-      avalue = {value: avalue};
-    }
-    if(typeof avalue.value == 'string') {
-      avalue.value = [avalue.value];
-    }
-    if(typeof avalue.value == 'undefined') avalue.value=[];
-    if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='iplist-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
-    if(typeof avalue.id != 'undefined') {
-      this.inputdiv.id=avalue.id;
-      if(this.label) this.label.htmlFor=this.inputdiv.id;
-    }
-    if(typeof avalue.clean == 'undefined') {
-      avalue.clean=false;
-    }
-    if(typeof avalue.pairval != 'undefined') {
-      this.pairval=avalue.pairval;
-    }
-    if(avalue.clean||avalue.value.length>1) {
-      var elem=this.node.childNodes[0];
-      while(elem&&(elem!=this.inputdiv)) {
-        var current=elem;
-        elem=elem.nextSibling;
-        if(current.nodeName=='DIV') {
-          this.node.removeChild(current);
-        }
-      }
-    }
-    for(var i=0; i<avalue.value.length; i++) {
-      if(typeof avalue.value[i] == 'string') {
-        var ip=avalue.value[i].split('/');
-        if(typeof ip[1] == 'undefined') ip[1]=32;
-        avalue.value[i] = {ip: ip[0], prefix: ip[1]};
-      }
-      var elem=this.node.childNodes[0];
-      var canadd = true;
-      while(elem&&(elem!=this.inputdiv)) {
-        var current=elem;
-        elem=elem.nextSibling;
-        if(current.nodeName=='DIV') {
-          var ip=current.childNodes[0].value.split('/');
-          if((avalue.value[i].ip==ip[0])) {
-            canadd=false;
-            break;
-          } 
-        }
-      }
-      if(canadd) {
-        var div=document.createElement('div');
-        div.className = 'input-group col-12';
-        this.node.insertBefore(div,this.inputdiv);
+//     if((typeof data != 'undefined') && data ) this.setValue(data);
+//   }
+//   inputKeypress(sender) {
+//     var BACKSPACE = 8;
+//     var DELETE = 46;
+//     var TAB = 9;
+//     var LEFT = 37 ;
+//     var UP = 38 ;
+//     var RIGHT = 39 ;
+//     var DOWN = 40 ;
+//     var END = 35 ;
+//     var HOME = 35 ;
+//     var result = false;
+//     // Checking backspace and delete  
+//     if(sender.keyCode == BACKSPACE || sender.keyCode == DELETE || sender.keyCode == TAB 
+//         || sender.keyCode == LEFT || sender.keyCode == UP || sender.keyCode == RIGHT || sender.keyCode == DOWN)  {
+//         result = true;
+//     }
+//     if(sender.target.pattern) {
+//       var expr=RegExp('^'+sender.target.pattern+'$','g');
+//       result = expr.test(sender.target.value.substr(0,sender.target.selectionStart)+sender.key+sender.target.value.substr(sender.target.selectionEnd));
+//     } else result = true;
+//     return result;
+//   }
+//   ipRemove(sender) {
+//     var elem=sender.target.parentNode;
+//     elem.parentNode.removeChild(elem);
+//     return true;
+//   }
+//   ipAdd(sender) {
+//     sender=sender.target.widget;
+//     var val=sender.input.value;
+//     var option=sender.select.value;
+//     sender.setValue([{ip: val, prefix: option}]);
+//     sender.input.value='192.168.0.0';
+//     sender.select.value=24;
+//   }
+//   setValue(avalue) {
+//     if(typeof avalue == 'string') {
+//       var ip=avalue.split('/');
+//       if(typeof ip[1] == 'undefined') ip[1]=32;
+//       avalue = {value: [{ip: ip[0], prefix: ip[1]}]};
+//     } else if((typeof avalue == 'object') && (avalue instanceof Array)) {
+//       avalue = {value: avalue};
+//     } else if(avalue === null) {
+//       avalue = {value: []};
+//     }
+//     if(typeof avalue.value == 'string') {
+//       avalue.value = [avalue.value];
+//     }
+//     if(typeof avalue.value == 'undefined') avalue.value=[];
+//     if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='iplist-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+//     if(typeof avalue.id != 'undefined') {
+//       this.inputdiv.id=avalue.id;
+//       if(this.label) this.label.htmlFor=this.inputdiv.id;
+//     }
+//     if(typeof avalue.clean == 'undefined') {
+//       avalue.clean=false;
+//     }
+//     if(typeof avalue.pairval != 'undefined') {
+//       this.pairval=avalue.pairval;
+//     }
+//     if(avalue.clean||avalue.value.length>1) {
+//       var elem=this.node.childNodes[0];
+//       while(elem&&(elem!=this.inputdiv)) {
+//         var current=elem;
+//         elem=elem.nextSibling;
+//         if(current.nodeName=='DIV') {
+//           this.node.removeChild(current);
+//         }
+//       }
+//     }
+//     for(var i=0; i<avalue.value.length; i++) {
+//       if(typeof avalue.value[i] == 'string') {
+//         var ip=avalue.value[i].split('/');
+//         if(typeof ip[1] == 'undefined') ip[1]=32;
+//         avalue.value[i] = {ip: ip[0], prefix: ip[1]};
+//       }
+//       var elem=this.node.childNodes[0];
+//       var canadd = true;
+//       while(elem&&(elem!=this.inputdiv)) {
+//         var current=elem;
+//         elem=elem.nextSibling;
+//         if(current.nodeName=='DIV') {
+//           var ip=current.childNodes[0].value.split('/');
+//           if((avalue.value[i].ip==ip[0])) {
+//             canadd=false;
+//             break;
+//           } 
+//         }
+//       }
+//       if(canadd) {
+//         var div=document.createElement('div');
+//         div.className = 'input-group';
+//         this.node.insertBefore(div,this.inputdiv);
 
-        var input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'form-control';
-        input.readOnly = true;
-        input.value = avalue.value[i].ip+'/'+avalue.value[i].prefix;
-        div.appendChild(input);
+//         var input = document.createElement('input');
+//         input.type = 'text';
+//         input.className = 'form-control';
+//         input.readOnly = true;
+//         input.value = avalue.value[i].ip+'/'+avalue.value[i].prefix;
+//         div.appendChild(input);
 
-        var delbtn = document.createElement('button');
-        delbtn.className = 'btn btn-secondary oi oi-minus';
-        delbtn.style.minWidth='2.4rem';
-        delbtn.style.top='0px';
-        delbtn.widget = this;
-        delbtn.onclick=this.ipRemove;
-        div.appendChild(delbtn);
-      }
-    }
-    return true;
-  }
-  disable() {
-    var buttons=this.node.querySelectorAll('.btn');
-    for(var i=0; i<buttons.length; i++) {
-      buttons[i].disabled=true;
-    }
-    this.input.disabled=true;
-    this.select.disabled=true;
-    return true;
-  }
-  disabled() {
-    var result = true;
-    var buttons=this.node.querySelectorAll('.btn');
-    for(var i=0; i<buttons.length; i++) {
-      result &= buttons[i].disabled;
-    }
-    result &= this.input.disabled;
-    result &= this.select.disabled;
-    return result;
-  }
-  enable() {
-    var buttons=this.node.querySelectorAll('.btn');
-    for(var i=0; i<buttons.length; i++) {
-      buttons[i].disabled=false;
-    }
-    this.input.disabled=false;
-    this.select.disabled=false;
-    return true;
-  }
-  getID() {
-    return this.inputdiv.id;
-  }
-  getValue() {
-    var value = [];
-    var elem=this.node.childNodes[0];
-    while(elem&&(elem!=this.inputdiv)) {
-      var current=elem;
-      elem=elem.nextSibling;
-      if(current.nodeName=='DIV') {
-        if(this.pairval) {
-          var ip=current.childNodes[0].value.split('/');
-          value.push({ip: ip[0], prefix: ip[1]});
-        } else {
-          value.push(current.childNodes[0].value);
-        }
-      }
-    }
-    return value;
-  }
-}
+//         var delbtn = document.createElement('button');
+//         delbtn.className = 'btn btn-secondary oi oi-minus';
+//         delbtn.style.minWidth='2.4rem';
+//         delbtn.style.top='0px';
+//         delbtn.widget = this;
+//         delbtn.onclick=this.ipRemove;
+//         div.appendChild(delbtn);
+//       }
+//     }
+//     return true;
+//   }
+//   disable() {
+//     var buttons=this.node.querySelectorAll('.btn');
+//     for(var i=0; i<buttons.length; i++) {
+//       buttons[i].disabled=true;
+//     }
+//     this.input.disabled=true;
+//     this.select.disabled=true;
+//     return true;
+//   }
+//   isDisabled() {
+//     var result = true;
+//     var buttons=this.node.querySelectorAll('.btn');
+//     for(var i=0; i<buttons.length; i++) {
+//       result &= buttons[i].disabled;
+//     }
+//     result &= this.input.disabled;
+//     result &= this.select.disabled;
+//     return result;
+//   }
+//   enable() {
+//     var buttons=this.node.querySelectorAll('.btn');
+//     for(var i=0; i<buttons.length; i++) {
+//       buttons[i].disabled=false;
+//     }
+//     this.input.disabled=false;
+//     this.select.disabled=false;
+//     return true;
+//   }
+//   getID() {
+//     return this.inputdiv.id;
+//   }
+//   getValue() {
+//     var value = [];
+//     var elem=this.node.childNodes[0];
+//     while(elem&&(elem!=this.inputdiv)) {
+//       var current=elem;
+//       elem=elem.nextSibling;
+//       if(current.nodeName=='DIV') {
+//         if(this.pairval) {
+//           var ip=current.childNodes[0].value.split('/');
+//           value.push({ip: ip[0], prefix: ip[1]});
+//         } else {
+//           value.push(current.childNodes[0].value);
+//         }
+//       }
+//     }
+//     return value;
+//   }
+// }
 
 widgets.checkbox=class checkboxWidget extends baseWidget {
   constructor(parent, data, label, hint) {
@@ -2837,8 +3066,23 @@ widgets.checkbox=class checkboxWidget extends baseWidget {
     super(parent,data,label,hint);
     this.checked=0;
     this.node = document.createElement('div');
-    this.node.className = 'custom-control custom-checkbox';
     this.node.widget = this;
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline) {
+      this.container = this.node;
+    } else {
+      this.container = document.createElement('div');
+      this.node.classList = 'form-group col-12 col-md-6 d-flex';
+      if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+      if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+      this.node.appendChild(this.container);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
+    this.container.className = 'custom-control custom-checkbox';
+    if(!((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline)) {
+      this.container.classList.add('align-self-center');
+    }
     this.input = document.createElement('input');
     this.input.type='checkbox';
     this.input.className='custom-control-input';
@@ -2846,19 +3090,19 @@ widgets.checkbox=class checkboxWidget extends baseWidget {
     this.input.onchange=this.checkChange;
     this.onChange=null;
     if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.node.appendChild(this.input);
+    this.container.appendChild(this.input);
     if(this.label) {
       this.label.className='custom-control-label';
-      this.node.appendChild(this.label);
+      this.container.appendChild(this.label);
     }
     this.spanbg = document.createElement('span');
     this.spanbg.className = 'bg';
-    this.node.appendChild(this.spanbg);
+    this.container.appendChild(this.spanbg);
     this.setParent(parent);
   }
   setValue(avalue) {
     if(typeof avalue == 'string') {
-      avalue = {value: avalue};
+      avalue = {value: (avalue == 'yes')||(avalue == 'on')||(avalue == 'true')||(avalue == '1')};
     }
     if(typeof avalue == 'boolean') {
       avalue = {value: avalue};
@@ -2951,7 +3195,7 @@ widgets.checkbox=class checkboxWidget extends baseWidget {
     this.input.disabled=true;
     return true;
   }
-  disabled() {
+  isDisabled() {
     return this.input.disabled;
   }
   enable() {
@@ -2974,8 +3218,23 @@ widgets.toggle=class toggleWidget extends baseWidget {
     this.buttons=false;
     this.checked=0;
     this.node = document.createElement('div');
-    this.node.className = 'custom-control custom-switch';
     this.node.widget = this;
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline) {
+      this.container = this.node;
+    } else {
+      this.container = document.createElement('div');
+      this.node.classList = 'form-group col-12 col-md-6 d-flex';
+      if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+      if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+      this.node.appendChild(this.container);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
+    this.container.className = 'custom-control custom-checkbox';
+    if(!((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline)) {
+      this.container.classList.add('align-self-center');
+    }
     this.input = document.createElement('input');
     this.input.type='checkbox';
     this.input.className='custom-control-input';
@@ -2983,16 +3242,16 @@ widgets.toggle=class toggleWidget extends baseWidget {
     this.input.onchange=this.checkChange;
     this.onChange=null;
     if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.node.appendChild(this.input);
+    this.container.appendChild(this.input);
       if(this.label) {
       this.label.className='custom-control-label';
-      this.node.appendChild(this.label);
+      this.container.appendChild(this.label);
     }
     this.setParent(parent);
   }
   setValue(avalue) {
     if(typeof avalue == 'string') {
-      avalue = {value: avalue};
+      avalue = {value: (avalue == 'yes')||(avalue == 'on')||(avalue == 'true')||(avalue == '1')};
     }
     if(typeof avalue == 'boolean') {
       avalue = {value: avalue};
@@ -3080,7 +3339,7 @@ widgets.toggle=class toggleWidget extends baseWidget {
     this.input.disabled=true;
     return true;
   }
-  disabled() {
+  isDisabled() {
     return this.input.disabled;
   }
   enable() {
@@ -3101,8 +3360,23 @@ widgets.radio=class radioWidget extends baseWidget {
     if(typeof label == 'undefined') label='';
     super(parent,data,label,hint);
     this.node = document.createElement('div');
-    this.node.className = 'custom-control custom-radio';
     this.node.widget = this;
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline) {
+      this.container = this.node;
+    } else {
+      this.container = document.createElement('div');
+      this.node.classList = 'form-group col-12 col-md-6 d-flex';
+      if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+      if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+      this.node.appendChild(this.container);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
+    this.container.className = 'custom-control custom-checkbox';
+    if(!((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline)) {
+      this.container.classList.add('align-self-center');
+    }
     this.input = document.createElement('input');
     this.input.type='radio';
     this.input.className='custom-control-input';
@@ -3110,16 +3384,16 @@ widgets.radio=class radioWidget extends baseWidget {
     this.input.onchange=this.radioChange;
     this.onChange=null;
     if((typeof data != 'undefined') && data ) this.setValue(data);
-    this.node.appendChild(this.input);
+    this.container.appendChild(this.input);
     if(this.label) {
       this.label.className='custom-control-label';
-      this.node.appendChild(this.label);
+      this.container.appendChild(this.label);
     }
     this.setParent(parent);
   }
   setValue(avalue) {
     if(typeof avalue == 'string') {
-      avalue = {value: avalue};
+      avalue = {value: (avalue == 'yes')||(avalue == 'on')||(avalue == 'true')||(avalue == '1')};
     }
     if(typeof avalue == 'boolean') {
       avalue = {value: avalue};
@@ -3159,7 +3433,7 @@ widgets.radio=class radioWidget extends baseWidget {
     this.input.disabled=true;
     return true;
   }
-  disabled() {
+  isDisabled() {
     return this.input.disabled;
   }
   enable() {
@@ -3179,6 +3453,7 @@ widgets.button=class buttonWidget extends baseWidget {
     super(parent,data,label);
     this.node = document.createElement('button');
     this.node.className = 'btn';
+    this.node.style.height = 'calc(1.5em + 0.75rem + 2px)';
     this.node.onclick=this.buttonClick;
     this.node.widget = this;
     this.onClick=null;
@@ -3210,6 +3485,9 @@ widgets.button=class buttonWidget extends baseWidget {
       avalue = {};
     }
     if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='button-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(typeof avalue.title != 'undefined') {
+      this.setLabel(avalue.title);
+    }
     if(typeof avalue.id != 'undefined') {
       this.node.id=avalue.id;
     }
@@ -3267,7 +3545,7 @@ widgets.button=class buttonWidget extends baseWidget {
     this.node.disabled=true;
     return true;
   }
-  disabled() {
+  isDisabled() {
     return this.node.disabled;
   }
   enable() {
@@ -3294,10 +3572,12 @@ widgets.buttons=class buttonsWidget extends baseWidget {
     if(this.label) {
       this.node = document.createElement('div');
       this.node.widget = this;
-      this.node.className='form-group row';
+      this.node.className='form-group col-12 col-md-6';
+      if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+      if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
       this.node.appendChild(this.label);
       this.subnode = document.createElement('div');
-      this.subnode.className='col-12 col-md-7 text-center';
+      this.subnode.className='text-center';
       this.node.appendChild(this.subnode);
       this.subnode.appendChild(this.container);
     } else {
@@ -3389,11 +3669,11 @@ widgets.buttons=class buttonsWidget extends baseWidget {
             label.appendChild(icon);
           }
           var text = document.createElement('span');
-          text.textContent = avalue.value[i].text;
+          text.textContent = avalue.value[i].title;
           label.appendChild(text);
-          if(typeof avalue.value[i].shorttext != 'undefined') {
+          if(typeof avalue.value[i].shorttitle != 'undefined') {
             var shorttext = document.createElement('span');
-            shorttext.textContent = avalue.value[i].shorttext;
+            shorttext.textContent = avalue.value[i].shorttitle;
             label.appendChild(shorttext);
             text.classList.add('d-none');
             text.classList.add('d-lg-inline-block');
@@ -3439,7 +3719,7 @@ widgets.buttons=class buttonsWidget extends baseWidget {
     }
     return true;
   }
-  disabled() {
+  isDisabled() {
     var result=false;
     var btns=this.container.querySelectorAll('input');
     for(var j=0; j<btns.length; j++) {
@@ -3491,16 +3771,24 @@ widgets.datetime=class datetimeWidget extends baseWidget {
     this.utc = false;
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
     this.inputdiv = document.createElement('div');
     this.inputdiv.widget = this;
-    if(this.label) {
-      this.inputdiv.className='col-12 col-md-7 input-group date';
+    this.inputdiv.className='input-group date';
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.inputdiv;
+      this.node.classList.remove('col-12');
+      this.node.classList.remove('col-md-6');
+      this.node.classList.add('col');
     } else {
-      this.inputdiv.className='col-12 input-group date';
+      this.node.appendChild(this.inputdiv);
     }
-    this.node.appendChild(this.inputdiv);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
     this.input = document.createElement('input');
     this.input.type='text';
     this.input.className='form-control';
@@ -3514,7 +3802,7 @@ widgets.datetime=class datetimeWidget extends baseWidget {
     this.button.appendChild(this.btnlabel);
     this.format = 'DD.MM.YYYY HH:mm:ss';
     this.setParent(parent);
-    $(this.inputdiv).datetimepicker({useCurrent: false, locale: 'ru', format: this.format});
+    $(this.inputdiv).datetimepicker({useCurrent: false, locale: document.scrollingElement.lang, format: this.format});
     $(this.inputdiv).data("DateTimePicker").date(moment('1999/01/01 00:00:00'))
     $(this.inputdiv).on("dp.change", this.pickerChange);
     this.onChange=null;
@@ -3545,21 +3833,42 @@ widgets.datetime=class datetimeWidget extends baseWidget {
       this.format = avalue.format;
       $(this.inputdiv).data("DateTimePicker").format(this.format);
     }
+    if((typeof avalue.from != 'undefined')&&(avalue.from == null)) {
+      if(this.dateFrom) {
+        $(this.dateFrom.inputdiv).data("DateTimePicker").maxDate(new moment().add(10, 'y'));
+        this.dateFrom.dateFor = null;
+      }
+      $(this.inputdiv).data("DateTimePicker").minDate(new moment().subtract(10, 'y'));
+      this.dateFrom = null;
+    }
+    if((typeof avalue.for != 'undefined')&&(avalue.for == null)) {
+      if(this.dateFor) {
+        $(this.dateFor.inputdiv).data("DateTimePicker").minDate(new moment().subtract(10, 'y'));
+        this.dateFor.dateFrom = null;
+      }
+      $(this.inputdiv).data("DateTimePicker").maxDate(new moment().add(10, 'y'));
+      this.dateFor = null;
+    }
     if((typeof avalue.from != 'undefined')&&(avalue.from instanceof datetimeWidget)) {
       avalue.from.dateFor=this;
       avalue.from.dateFrom=null;
       this.dateFrom=avalue.from;
       this.dateFor=null;
+      if(typeof avalue.value == 'undefined') {
+        $(this.dateFrom.inputdiv).data("DateTimePicker").maxDate($(this.inputdiv).data("DateTimePicker").date());
+        $(this.inputdiv).data("DateTimePicker").minDate($(this.dateFrom.inputdiv).data("DateTimePicker").date());        
+      }
     }
-    if((typeof avalue.from != 'undefined')&&(avalue.from._isAMomentObject)) {
+    if((typeof avalue.from != 'undefined')&&(avalue.from != null)&&(avalue.from._isAMomentObject)) {
       $(this.inputdiv).data("DateTimePicker").minDate(avalue.from);
     }
-    if((typeof avalue.for != 'undefined')&&(avalue.for._isAMomentObject)) {
+    if((typeof avalue.for != 'undefined')&&(avalue.for != null)&&(avalue.for._isAMomentObject)) {
       $(this.inputdiv).data("DateTimePicker").minDate(avalue.for);
     }
     if(typeof avalue.value == 'string') avalue.value = moment(avalue.value, this.format);
     if((typeof avalue.value == 'object')&&(avalue.value._isAMomentObject)) {
       if(this.utc) avalue.value=new moment(avalue.value.utcOffset(avalue.value.utcOffset()*2).format('DD.MM.YYYY HH:mm:ss'), 'DD.MM.YYYY HH:mm:ss');
+      if(this.dateFrom) $(this.inputdiv).data("DateTimePicker").minDate($(this.dateFrom.inputdiv).data("DateTimePicker").date());
       $(this.inputdiv).data("DateTimePicker").date(avalue.value);
     }
     if(typeof avalue.id != 'undefined') {
@@ -3572,7 +3881,7 @@ widgets.datetime=class datetimeWidget extends baseWidget {
     $(this.inputdiv).data("DateTimePicker").disable();
     return true;
   }
-  disabled() {
+  isDisabled() {
     return this.input.disabled;
   }
   enable() {
@@ -3604,34 +3913,30 @@ widgets.datetimefromto=class datetimefromtoWidget extends baseWidget {
     this.utc=false;
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group row';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
-    this.dateFrom=new widgets.datetime(this.node, {}, _('from', 'От'));
+    this.dateFrom=new widgets.datetime(this.node, {}, _('От'));
     this.dateFrom.widget = this;
     this.dateFrom.onChange=this.pickerChange;
     this.inputdiv=this.dateFrom.node;
-    this.inputdiv.className='input-group col-12';
+    this.inputdiv.className='input-group';
     this.inputdiv.widget = this;
-    this.dateFor=new widgets.datetime(this.inputdiv, {from: this.dateFrom}, _('for', 'по'));
+    this.dateFor=new widgets.datetime(this.inputdiv, {from: this.dateFrom}, _('по'));
     this.dateFor.widget = this;
     this.dateFor.onChange=this.pickerChange;
     this.inputdiv.appendChild(this.dateFor.label);
     this.inputdiv.appendChild(this.dateFor.inputdiv);
     this.inputdiv.removeChild(this.dateFor.node);
-    this.dateFrom.label.classList.remove('col');
     this.dateFrom.label.classList.remove('mb-md-0');
     this.dateFrom.label.classList.add('mb-0');
     this.dateFrom.label.classList.add('pr-1');
-    this.dateFrom.inputdiv.classList.remove('col-12');
-    this.dateFrom.inputdiv.classList.remove('col-md-7');
     this.dateFrom.inputdiv.classList.add('custom-file');
-    this.dateFor.label.classList.remove('col');
     this.dateFor.label.classList.remove('mb-md-0');
     this.dateFor.label.classList.add('mb-0');
     this.dateFor.label.classList.add('pr-1');
     this.dateFor.label.classList.add('pl-1');
-    this.dateFor.inputdiv.classList.remove('col-12');
-    this.dateFor.inputdiv.classList.remove('col-md-7');
     this.dateFor.inputdiv.classList.add('custom-file');
     this.format = 'DD.MM.YYYY HH:mm:ss';
     this.onChange=null;
@@ -3700,8 +4005,8 @@ widgets.datetimefromto=class datetimefromtoWidget extends baseWidget {
     this.dateFor.disable();
     return true;
   }
-  disabled() {
-    return this.dateFor.disabled()||this.dateFrom.disabled();
+  isDisabled() {
+    return this.dateFor.isDisabled()||this.dateFrom.isDisabled();
   }
   enable() {
     this.dateFrom.enable();
@@ -3721,7 +4026,9 @@ widgets.table=class tableWidget extends baseWidget {
     super(parent,data,label,hint);
     this.node = document.createElement('div');
     this.node.widget = this;
-    this.node.className='form-group';
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
     if(this.label) this.node.appendChild(this.label);
     this.inputdiv = document.createElement('table');
     this.inputdiv.className='table table-sm table-hover';
@@ -3736,6 +4043,9 @@ widgets.table=class tableWidget extends baseWidget {
     this.inputdiv.appendChild(this.tbody);
     this.value=[];
     this.header={};
+    this.sorted=false;
+    this.sortedby = '';
+    this.sortasc = true;
     if((typeof data != 'undefined') && data ) this.setValue(data);
 
     this.node.appendChild(this.inputdiv);
@@ -3746,58 +4056,56 @@ widgets.table=class tableWidget extends baseWidget {
     tr.group = null;
     tr.widget = this;
     if(level>1) tr.style.display='none';
-    var canadd=true;
     var first=true;
     for(var entry in this.header) {
-      if(typeof data[entry] != 'undefined') {
-        var td = document.createElement('td');
-        var celltext = data[entry];
-        if(this.header[entry].filter) {
-          celltext=this.header[entry].filter(celltext);
+      var td = document.createElement('td');
+      var celltext = (typeof data[entry] != 'undefined')?data[entry]:'';
+      if(this.header[entry].filter) {
+        celltext=this.header[entry].filter(celltext, data, entry);
+      }
+      if(this.header[entry].control) {
+        if((celltext!='')||((typeof this.header[entry].control.novalue != 'undefined')&&this.header[entry].control.novalue)) {
+          var obj = new widgets[this.header[entry].control.class](td,this.header[entry].control.initval,(typeof this.header[entry].control.title != 'undefined')?this.header[entry].control.title:null);
+          obj.row = tr;
+          obj.rowdata = data;
+          obj.setValue(celltext);
         }
-        if(this.header[entry].control) {
-          if(data[entry]!='') {
-            var obj = new widgets[this.header[entry].control.class](td,this.header[entry].control.initval);
-            obj.setValue(celltext);
-          }
-        } else {
-          td.textContent = celltext;
-        }
-        if(first) {
-          if((typeof data.value == 'object') && (data.value instanceof Array)||level!=1) {
-            for(var j=0; j<level; j++) {
-              var spacer = document.createElement('div');
-              spacer.className="spacer";
-              td.insertBefore(spacer,td.childNodes[0]);
-              if((j==0)&&(typeof data.value == 'object') && (data.value instanceof Array)) {
-                spacer.className='spacer oi oi-plus';
-                spacer.row=tr;
-                spacer.onclick=this.spacerClick;
-              }
+      } else {
+        td.textContent = celltext;
+      }
+      if(first) {
+        if((typeof data.value == 'object') && (data.value instanceof Array)||level!=1) {
+          for(var j=0; j<level; j++) {
+            var spacer = document.createElement('div');
+            spacer.className="spacer";
+            td.insertBefore(spacer,td.childNodes[0]);
+            if((j==0)&&(typeof data.value == 'object') && (data.value instanceof Array)) {
+              spacer.className='spacer oi oi-plus';
+              spacer.row=tr;
+              spacer.onclick=this.spacerClick;
             }
           }
         }
+      }
 
-        td.style['text-align']=this.header[entry].align;
-        tr.appendChild(td);
-        first=false;
-      } else {
-        canadd=false;
+      td.style['text-align']=this.header[entry].align;
+      if(this.header[entry].width) {
+        td.style.width = this.header[entry].width;
+      }
+      tr.appendChild(td);
+      first=false;
+    }
+    if(parent) {
+      parent.group.push(tr);
+    }
+    this.tbody.appendChild(tr);
+    if((typeof data.value == 'object') && (data.value instanceof Array)) {
+      tr.group=[];
+      for(var i=0; i<data.value.length; i++) {
+        this.addEntry(tr, level+1, data.value[i]);
       }
     }
-    if(canadd) {
-      if(parent) {
-        parent.group.push(tr);
-      }
-      this.tbody.appendChild(tr);
-      if((typeof data.value == 'object') && (data.value instanceof Array)) {
-        tr.group=[];
-        for(var i=0; i<data.value.length; i++) {
-          this.addEntry(tr, level+1, data.value[i]);
-        }
-      }
-    }
-    return canadd;
+    return true;
   }
   collapseNode(sender) {
     var result=false;
@@ -3837,18 +4145,71 @@ widgets.table=class tableWidget extends baseWidget {
     }
     if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='table-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
     if(typeof avalue.clean == 'undefined') {
-      avalue.clean=false;
+      avalue.clean=true;
+    }
+    if(typeof avalue.sorted != 'undefined') {
+      this.sorted=avalue.sorted;
     }
     if(typeof avalue.head == 'object') {
       avalue.clean=true;
+      let lastheader = this.header;
       this.header={};
-      this.head.innerHtml='';
+      this.head.innerHTML='';
       var th=null;
+      var i = 0;
       for(var entry in avalue.head) {
-        this.header[entry]={text: avalue.head[entry], hint: null, control: null, filter: null, align: 'left'};
+        if(this.sorted&&(i==0)) this.sortedby = entry;
+        i++;
+        if(typeof lastheader[entry] != 'undefined') {
+          this.header[entry] = lastheader[entry];
+          this.header[entry].text = avalue.head[entry];
+        } else {
+          this.header[entry]={text: avalue.head[entry], width: null, hint: null, control: null, filter: null, sortfunc: null, sortbadge: null, align: 'left'};
+        }
         if(avalue.head[entry]) {
           th = document.createElement('th');
-          th.textContent=avalue.head[entry];
+          th.textContent=this.header[entry].text;
+          if(this.sorted&&(this.header[entry].text.trim()!='')) {
+            if(this.header[entry].hint) {
+              th.textContent = th.textContent+' ';
+              th.appendChild(this.header[entry].hint);
+            }
+            th.style.cursor = 'default';
+            this.header[entry].sortbadge=document.createElement('span');
+            this.header[entry].sortbadge.className='oi oi-chevron-bottom mr-2 text-primary';
+            this.header[entry].sortbadge.style.opacity = '0';
+            this.header[entry].sortbadge.style.transition = 'opacity 0.3s';
+            th.insertAdjacentElement('afterbegin', this.header[entry].sortbadge);
+            th.widget = this;
+            th.onclick = function(sender) {
+              if(sender.currentTarget.widget.sortedby == sender.currentTarget.id) {
+                sender.currentTarget.widget.sortasc = !sender.currentTarget.widget.sortasc;
+              } else {
+                sender.currentTarget.widget.sortedby = sender.currentTarget.id;
+                sender.currentTarget.widget.sortasc = true;
+              }
+              sender.currentTarget.widget.sortValues();
+              sender.currentTarget.widget.setValue({value: sender.currentTarget.widget.value, clean: true});
+            }
+            th.onmouseenter = function(sender) {
+              if(sender.currentTarget.widget.sortedby!=sender.currentTarget.id) {
+                let badge = sender.currentTarget.widget.header[sender.currentTarget.id].sortbadge
+                if(badge) {
+                  badge.classList.remove('oi-chevron-top');
+                  badge.classList.add('oi-chevron-bottom');
+                  badge.style.opacity = '0.2';
+                }
+              }
+            }
+            th.onmouseleave = function(sender) {
+              if(sender.currentTarget.widget.sortedby!=sender.currentTarget.id) {
+                let badge = sender.currentTarget.widget.header[sender.currentTarget.id].sortbadge
+                if(badge) {
+                  badge.style.opacity = '0';
+                }
+              }
+            }
+          }
           th.colSpan=1;
           th.id=entry;
           this.head.appendChild(th);
@@ -3860,12 +4221,29 @@ widgets.table=class tableWidget extends baseWidget {
     if(typeof avalue.value == 'object') {
       if(avalue.clean) {
         this.value=avalue.value;
-        this.tbody.innerHTML='';
       } else {
         this.value=this.value.concat(avalue.value);
       }
-      for(var i=0; i<avalue.value.length; i++) {
-        this.addEntry(null, 1, avalue.value[i]);
+      let values = avalue.value;
+      if(this.sorted||avalue.clean) {
+        this.tbody.innerHTML='';
+        values = this.value;
+      }
+      if(this.sorted) this.sortValues();
+      for(var i=0; i<values.length; i++) {
+        this.addEntry(null, 1, values[i]);
+      }
+    } else {
+      if(avalue.clean && (typeof avalue.head != 'undefined')) {
+        let values = this.value;
+        if(this.sorted||avalue.clean) {
+          this.tbody.innerHTML='';
+          values = this.value;
+        }
+        if(this.sorted) this.sortValues();
+        for(var i=0; i<values.length; i++) {
+          this.addEntry(null, 1, values[i]);
+        } 
       }
     }
     if(typeof avalue.id != 'undefined') {
@@ -3873,6 +4251,37 @@ widgets.table=class tableWidget extends baseWidget {
       if(this.label) this.label.htmlFor=this.inputdiv.id;
     }
     return true;
+  }
+
+  sortValues() {
+    if(this.sortedby=='') return;
+    let widget = this;
+    this.value.sort(function(a, b) {
+      if((typeof a[widget.sortedby] !== 'undefined')&&(typeof b[widget.sortedby] !== 'undefined')) {
+        if(widget.header[widget.sortedby].sortfunc) {
+          return (widget.sortasc?1:-1)*widget.header[widget.sortedby].sortfunc(a[widget.sortedby], b[widget.sortedby]);
+        } else {
+          return (widget.sortasc?1:-1)*a[widget.sortedby].toString().localeCompare(b[widget.sortedby].toString(), [], {numeric: true});
+        }
+      } else {
+        return (widget.sortasc?1:-1)*a.toString().localeCompare(b.toString(), [], {numeric: true});
+      }
+    });
+    for(let entry in this.header) {
+      if(this.header[entry].sortbadge) {
+        this.header[entry].sortbadge.style.opacity = 0;
+      }
+    }
+    if(this.header[this.sortedby].sortbadge) {
+      this.header[this.sortedby].sortbadge.style.opacity = 1;
+      if(this.sortasc) {
+        this.header[this.sortedby].sortbadge.classList.add('oi-chevron-bottom');
+        this.header[this.sortedby].sortbadge.classList.remove('oi-chevron-top');
+      } else {
+        this.header[this.sortedby].sortbadge.classList.remove('oi-chevron-bottom');
+        this.header[this.sortedby].sortbadge.classList.add('oi-chevron-top');
+      }
+    }
   }
 
   /**
@@ -3893,21 +4302,110 @@ widgets.table=class tableWidget extends baseWidget {
         this.header[acolumn].hint.setAttribute('data-html',true);
         $(this.header[acolumn].hint).popover();
         var col = this.head.querySelector('[id=\''+acolumn+'\'');
-        this.header[acolumn].hint.setAttribute('data-original-title',col.textContent);
-        col.textContent+=' ';
-        col.appendChild(this.header[acolumn].hint);
+        if(col.childNodes.length>0) {
+          let textnode = col.childNodes[0];
+          while(textnode&&(textnode.nodeType!=3)) textnode = textnode.nextSibling;
+          this.header[acolumn].hint.setAttribute('data-original-title',textnode.textContent);
+          textnode.textContent+=' ';
+          col.appendChild(this.header[acolumn].hint);
+        }
       }
       this.header[acolumn].hint.setAttribute('data-content',ahint);
       return true;
     }
     return false;
   }
+
+  /**
+  * \fn bool showColumn(String acolumn)
+  * Показывает столбец таблицы
+  * \tparam String acolumn Наименование столбца
+  * \return Истину при успешной смене отображения столбца
+  */
+  showColumn(acolumn) {
+    if(typeof this.header[acolumn] != 'undefined') {
+      var col = this.head.querySelector('[id=\''+acolumn+'\'');
+      if(col) {
+        col.classList.remove('d-none');
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+  * \fn bool hideColumn(String acolumn)
+  * Скрывает столбец таблицы
+  * \tparam String acolumn Наименование столбца
+  * \return Истину при успешной смене отображения столбца
+  */
+  hideColumn(acolumn) {
+    if(typeof this.header[acolumn] != 'undefined') {
+      var col = this.head.querySelector('[id=\''+acolumn+'\'');
+      if(col) {
+        col.classList.add('d-none');
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+  * \fn bool setHeadWidth(String acolumn, String awidth)
+  * Устанавливает ширину загловка таблицы.
+  * \tparam String acolumn Наименование столбца
+  * \tparam String awidth Ширина столбца
+  * \return Истину при успешной смене ширины столбца
+  */
+  setHeadWidth(acolumn, awidth) {
+    if(typeof this.header[acolumn] != 'undefined') {
+      this.header[acolumn].width = awidth;
+      var col = this.head.querySelector('[id=\''+acolumn+'\'');
+      if(col) col.style.width = awidth;
+      return true;
+    }
+    return false;
+  }
+
+    /**
+  * \fn bool setCellAlign(String acolumn, String aalign)
+  * Устанавливает выравнивание текста в ячейках таблицы.
+  * \tparam String acolumn Наименование столбца
+  * \tparam String aalign Выравнивание ячеек
+  * \return Истину при успешной смене выравнивния ячеек
+  */
+  setCellAlign(acolumn, aalign) {
+    if(typeof this.header[acolumn] != 'undefined') {
+      this.header[acolumn].align = aalign;
+      return true;
+    }
+    return false;
+  }
+
+  setCellSortFunc(acolumn, asortfunc) {
+    if(typeof this.header[acolumn] != 'undefined') {
+      this.header[acolumn].sortfunc=asortfunc;
+      return true;
+    }
+  }
+
   setCellFilter(acolumn, afilter) {
     if(typeof this.header[acolumn] != 'undefined') {
       this.header[acolumn].filter=afilter;
       return true;
     }
   }
+
+  getHeadCell(acolumn) {
+    if(typeof this.header[acolumn] != 'undefined') {
+      let col = this.head.querySelector('[id=\''+acolumn+'\'');
+      if(col) {
+        return col;
+      }
+    }
+    return null;
+  }
+
   setCellControl(acolumn, acontrol) {
     if(typeof this.header[acolumn] != 'undefined') {
       this.header[acolumn].control=acontrol;
@@ -3915,15 +4413,40 @@ widgets.table=class tableWidget extends baseWidget {
     }
     return false;
   }
+
   disable() {
-    this.inputdiv.disabled=true;
+    var nodes = this.node.querySelectorAll('input');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=true;
+    }
+    nodes = this.node.querySelectorAll('select');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=true;
+    }
+    nodes = this.node.querySelectorAll('button');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=true;
+    }
+    this.inputdiv.disabled = true;
     return true;
   }
   disabled() {
     return this.inputdiv.disabled;
   }
   enable() {
-    this.inputdiv.disabled=false;
+    var nodes = this.node.querySelectorAll('input');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=false;
+    }
+    nodes = this.node.querySelectorAll('select');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=false;
+    }
+    nodes = this.node.querySelectorAll('button');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=false;
+    }
+    this.inputdiv.disabled = false;
     return true;
   }
   getID() {
@@ -3945,6 +4468,8 @@ widgets.audio=class audioWidget extends baseWidget {
     this.onPause=null;
     this.audio = document.createElement('audio');
     this.audio.onerror=this.playError;
+    this.audio.onplay=this.onAudioPlay;
+    this.audio.onpause=this.onAudioPause;
     this.audio.widget = this;
     this.node.appendChild(this.audio);
     this.playbtn = new widgets.button(this.node, {class: 'light', icon: 'media-play'});
@@ -3964,7 +4489,6 @@ widgets.audio=class audioWidget extends baseWidget {
     this.setParent(parent);
   }
   playpause(sender) {
-    console.log(sender);
     if(!sender.audio.paused) {
       sender.audio.pause();
       sender.playbtn.icon.classList.remove("oi-media-pause");
@@ -3986,7 +4510,7 @@ widgets.audio=class audioWidget extends baseWidget {
     var result = true;
     var widget = sender.target.widget;
     widget.playpause(widget);
-    showalert('danger','Невозможно воспроизвести запись');
+    showalert('danger',_('Невозможно воспроизвести запись'));
     return result;
   }
   playClick(sender) {
@@ -3998,12 +4522,25 @@ widgets.audio=class audioWidget extends baseWidget {
   downloadClick(sender) {
     var result = true;
     var widget = sender.node.parentNode.widget;
-    window.location=widget.audio.src;
+    window.open(widget.audio.src, '_blank');
     return result;
+  }
+  onAudioPlay(sender) {
+    let widget = sender.currentTarget.widget;
+    if(widget.onPlay) return widget.onPlay(widget);
+    return false;
+  }
+  onAudioPause(sender) {
+    let widget = sender.currentTarget.widget;
+    if(widget.onPause) return widget.onPause(widget);
+    return false;
   }
   setValue(avalue) {
     if(avalue==null) avalue = {};
     if(typeof avalue == 'string') {
+      avalue = {value: avalue};
+    }
+    if(avalue instanceof Blob) {
       avalue = {value: avalue};
     }
     if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='audio-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
@@ -4012,6 +4549,69 @@ widgets.audio=class audioWidget extends baseWidget {
     }
     if(typeof avalue.value == 'string') {
       this.audio.src = avalue.value;
+    } else
+    if(avalue.value instanceof Blob) {
+      this.audio.src = window.URL.createObjectURL(avalue.value);
+    }
+    return true;
+  }
+  disable() {
+    this.node.disabled=true;
+    return true;
+  }
+  isDisabled() {
+    return this.node.disabled;
+  }
+  enable() {
+    this.node.disabled=false;
+    return true;
+  }
+  getID() {
+    return this.node.id;
+  }
+  getValue() {
+    return this.audio.src;
+  }
+}
+
+widgets.colorpicker=class colorpickerWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.node = document.createElement('div');
+    this.node.widget = this;
+    this.node.className='custom-control color-container';
+    this.node.style.textAlign='center';
+    this.node.dataset['color']='rgb(0,0,0)';
+    this.input = document.createElement('div');
+    this.node.appendChild(this.input);
+    if(this.label) this.node.appendChild(this.label);
+    this.input.className='color-box rounded-circle';
+    this.input.widget=this;
+    this.onChange=null;
+    this.setParent(parent);
+    $(this.node).colorpicker({input: '.color-box', hasAlpha: true});
+    if((typeof data != 'undefined') && data ) this.setValue(data);
+    $(this.node).on('colorpickerChange', this.inputChange);
+  }
+  inputChange(sender) {
+    sender.target.widget.input.style.backgroundColor = sender.target.widget.getValue().toString();   
+    if(sender.target.widget.onChange) {
+      sender.target.widget.onChange(sender.target.widget, {id: sender.target.widget.getID(), data: sender.target.widget.getValue()});
+      return true;
+    }
+    return false;
+  }
+  setValue(avalue) {
+    if((typeof avalue=='undefined') || (avalue===null)) avalue = {};
+    if(typeof avalue == 'string') avalue = {value: avalue};
+    if((typeof avalue.id == 'undefined')&&(this.node.id == '')) avalue.id='colorpicker-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(typeof avalue.id != 'undefined') {
+      this.node.id=avalue.id;
+      if(this.label) this.label.htmlFor=this.node.id;
+    }
+    if(typeof avalue.value != 'undefined') {
+      $(this.node).data('colorpicker').setValue(avalue.value.trim());
+      this.input.style.backgroundColor = this.getValue().toString();
     }
     return true;
   }
@@ -4030,6 +4630,740 @@ widgets.audio=class audioWidget extends baseWidget {
     return this.node.id;
   }
   getValue() {
-    return null;
+    return $(this.node).colorpicker().data('color');
   }
+}
+
+widgets.chart=class chartWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.node = document.createElement('div');
+    this.node.widget = this;
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+    if(this.label) this.node.appendChild(this.label);
+    this.inputdiv = document.createElement('div');
+    this.inputdiv.widget = this;
+    this.inputdiv.className='row';
+    this.input = document.createElement('canvas');
+    this.input.widget=this;
+    let chartdata = {type: 'bar', options: {responsive: true, aspectRatio: 2.3, legend: {position: 'bottom', labels: {boxWidth: 12}}, plugins: {colorschemes: {scheme: 'tableau.Tableau20'}}}};
+    if((typeof data != 'undefined') && data ) {
+      if(typeof data.type != 'undefined') {
+        switch(data.type) {
+          case "line": {
+            chartdata.type = data.type
+          } break;
+          case "radar": {
+            chartdata.type = data.type
+          } break;
+          case "polarArea": {
+            chartdata.type = data.type
+          } break;
+          case "bubble": {
+            chartdata.type = data.type
+          } break;
+          case "scatter": {
+            chartdata.type = data.type
+          } break;
+          case "area": {
+            chartdata.type = data.type
+          } break;
+          case "pie": {
+            chartdata.type = data.type
+          } break;
+          case "doughnut": {
+            chartdata.type = data.type
+            chartdata.options.cutoutPercentage = 70;
+          } break;
+        }
+      }
+    }
+    this.chart = new Chart(this.input, chartdata);
+    this.chart.widget = this;
+    this.chart.options.onClick = function(obj, data) {
+      if(typeof data[0] == 'undefined') return;
+      let widget = data[0]._chart.widget;
+      if(widget.onClick) widget.onClick(widget, data[0]._datasetIndex, data[0]._index);
+    }
+    this.chart.options.legend.onClick = function(obj, data) {
+      let widget = obj.currentTarget.widget;
+      if(widget.onLegendClick) widget.onLegendClick(widget, data.index);
+    }
+    let widget = this;
+    this.chart.options.legend.labels.generateLabels = function(chart) {
+      var data = chart.data;
+      if(data.labels.length && data.datasets.length) {
+        let theHelp = Chart.helpers;
+        return data.labels.map(function(label, i) {
+          let meta = chart.getDatasetMeta(0);
+          let arc = meta.data[i];
+          let custom = arc && arc.custom || {};
+          let getValueAtIndexOrDefault = theHelp.getValueAtIndexOrDefault;
+          let arcOpts = chart.options.elements.arc;
+          let fill = custom.backgroundColor ? custom.backgroundColor : getValueAtIndexOrDefault(data.datasets[0].backgroundColor[i], i, arcOpts.backgroundColor);
+          let stroke = custom.borderColor ? custom.borderColor : getValueAtIndexOrDefault('white', i, arcOpts.borderColor);
+          let bw = custom.borderWidth ? custom.borderWidth : getValueAtIndexOrDefault(3, i, arcOpts.borderWidth);
+          let newText = label;
+          let hidden = false;
+          for(let j in data.datasets) {
+            hidden |= isNaN(data.datasets[j].data[i]) || meta.data[i].hidden;
+          } 
+          if(widget.onLegendText) newText = widget.onLegendText(widget, label, i);
+          return {
+            text: newText,
+            fillStyle: fill,
+            strokeStyle: stroke,
+            lineWidth: bw,
+            hidden: hidden,
+            index: i
+          };
+        });
+      }
+      return [];
+    }
+    this.chart.options.tooltips.callbacks.label = function(obj, data) {
+      if(widget.onHintLabel) return widget.onHintLabel(widget, obj.datasetIndex, obj.index, data);
+      else return data.labels[obj.index]+": "+data.datasets[obj.datasetIndex].data[obj.index];
+    }
+    this.chart.options.tooltips.callbacks.title = function(obj, data) {
+      if(!isNaN(parseInt(data.datasets[obj[0].datasetIndex].label))) return null;
+      else return data.datasets[obj[0].datasetIndex].label;
+    }
+    this.onClick=null;
+    this.onLegendClick=null;
+    this.onHintLabel=null;
+    this.inputdiv.appendChild(this.input);
+    this.node.appendChild(this.inputdiv);
+    this.setParent(parent);
+    if((typeof data != 'undefined') && data ) {
+      this.setValue(data);
+    }
+  }
+  selectData(dataset, index) {
+    if(typeof this.chart.data.datasets[dataset].selected == 'undefined') this.chart.data.datasets[dataset].selected = [];
+    this.chart.data.datasets[dataset].selected[index] = {color: this.chart.data.datasets[dataset]._meta[0].data[index]._model.backgroundColor, radius: this.chart.data.datasets[dataset]._meta[0].data[index]._model.outerRadius, lw: this.chart.legend.legendItems[index].lineWidth};
+    let color=new Color(this.chart.data.datasets[dataset]._meta[0].data[index]._model.backgroundColor);
+    color.lightness(color.lightness()*0.8);
+    this.chart.data.datasets[dataset]._meta[0].data[index]._model.backgroundColor = color.rgbString();
+    this.chart.data.datasets[dataset]._meta[0].data[index]._model.outerRadius += 10;
+    this.chart.legend.legendItems[index].lineWidth = 0;
+    this.chart.render(150);
+  }
+  unselectData(dataset, index) {
+    if(typeof this.chart.data.datasets[dataset].selected == 'undefined') return;
+    if(typeof this.chart.data.datasets[dataset].selected[index] != 'undefined') {
+      this.chart.data.datasets[dataset]._meta[0].data[index]._model.backgroundColor = this.chart.data.datasets[dataset].selected[index].color;
+      this.chart.data.datasets[dataset]._meta[0].data[index]._model.outerRadius = this.chart.data.datasets[dataset].selected[index].radius;
+      this.chart.legend.legendItems[index].lineWidth = this.chart.data.datasets[dataset].selected[index].lw;
+      delete this.chart.data.datasets[dataset].selected[index];
+    }
+    this.chart.render(150);
+  }
+  unselectAll() {
+    for(let dataset in this.chart.data.datasets) {
+      if(typeof this.chart.data.datasets[dataset].selected != 'undefined') delete this.chart.data.datasets[dataset].selected;
+    }
+    this.chart.update();
+  }
+  getSelected() {
+    let selected = [];
+    for(let dataset in this.chart.data.datasets) {
+      if(typeof this.chart.data.datasets[dataset].selected != 'undefined') {
+        for(let index in this.chart.data.datasets[dataset].selected) {
+          selected.push({dataset: dataset, index: index});
+        }
+      }
+    }
+    return selected;
+  }
+  isSelected(dataset, index) {
+    if(typeof this.chart.data.datasets[dataset].selected == 'undefined') return false;
+    if(typeof this.chart.data.datasets[dataset].selected[index] != 'undefined') return true;
+    return false;
+  }
+  setTitle(avalue) {
+    if(avalue == "") {
+      this.chart.titleBlock.options.display = false;
+      this.chart.titleBlock.options.text = "";
+    } else {
+      this.chart.titleBlock.options.display = true;
+      this.chart.titleBlock.options.text = avalue;
+    }
+    this.chart.update();
+  }
+  setValue(avalue) {
+    if(typeof avalue == 'undefined') avalue = {};
+    if(typeof avalue == 'string') {
+      avalue = {value: avalue};
+    } else if(typeof avalue == 'number') {
+      avalue = {value: String(avalue)};
+    }
+    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='chart-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(typeof avalue.pattern == 'undefined') avalue.pattern=null;
+    let initindex = this.chart.data.labels.length;
+    let initdsindex = this.chart.data.datasets.length;
+    if((typeof avalue.clean != 'undefined')&&(avalue.clean)) {
+      initindex = 0;
+      initdsindex = 0;
+    }
+    if(typeof avalue.legend == 'object') {
+      let index = initindex;
+      for(let i in avalue.legend) {
+        this.chart.data.labels[index++]=avalue.legend[i];
+      }
+      if(typeof avalue.value != 'object') {
+        initindex = index;
+      }
+    }
+    if(typeof avalue.value == 'object') {
+      let dsindex = initdsindex;
+      let index = initindex;
+      for(let i in avalue.value) {
+        if(avalue.value[i] instanceof Array) {
+          if(typeof this.chart.data.datasets[dsindex] == 'undefined') this.chart.data.datasets[dsindex] = {};
+          this.chart.data.datasets[dsindex].label = i;
+          if(typeof this.chart.data.datasets[dsindex].data == 'undefined') this.chart.data.datasets[dsindex].data = [];
+          index = initindex;
+          for(let j in avalue.value[i]) {
+            this.chart.data.datasets[dsindex].data[index++] = avalue.value[i][j];
+          }
+          dsindex++;
+        } else {
+          if(typeof this.chart.data.datasets[dsindex] == 'undefined') this.chart.data.datasets[dsindex] = {};
+          if(typeof this.chart.data.datasets[dsindex].data == 'undefined') this.chart.data.datasets[dsindex].data = [];
+          this.chart.data.datasets[dsindex].data[index++] = avalue.value[i];
+        }
+      }
+      initdsindex = dsindex;
+      initindex = index;
+      this.unselectAll();
+    }
+    let len = this.chart.data.labels.length;
+    for(let i=initindex; i < len; i++) {
+      this.chart.data.labels.pop();
+    }
+    len = this.chart.data.datasets.length;
+    for(let i=initdsindex; i < len; i++) {
+      this.chart.data.datasets.pop();
+    }
+    len = this.chart.data.datasets.length;
+    for(let i=0; i < len; i++) {
+      let dslen = this.chart.data.datasets[i].data.length;
+      for(let j=initindex; j < dslen; j++) {
+        this.chart.data.datasets[i].data.pop();
+      }
+    }
+    if(typeof avalue.id != 'undefined') {
+      this.input.id=avalue.id;
+      if(this.label) this.label.htmlFor=this.input.id;
+    }
+    return true;
+  }
+  disable() {
+    this.input.disabled=true;
+    return true;
+  }
+  disabled() {
+    return this.input.disabled;
+  }
+  enable() {
+    this.input.disabled=false;
+    return true;
+  }
+  getID() {
+    return this.input.id;
+  }
+  getValue() {
+    return this.chart.data;
+  }
+  resize() {
+    this.chart.resize();
+    super.resize();
+  }
+}
+
+widgets.keyvaluelist=class keyvaluelistWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.node = document.createElement('div');
+    this.node.widget = this;
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+    if(this.label) {
+      this.node.appendChild(this.label);
+    }
+    this.options = [];
+    this.onAdd = null;
+    this.onRemove = null;
+    this.onChange = null;
+    this.multiple = false;
+    this.keypattern = '';
+    this.valuefilter = null;
+    this.inputdiv = document.createElement('div');
+    this.inputdiv.className='form-group';
+    this.node.appendChild(this.inputdiv);
+    this.sortlist = new Sortable(this.inputdiv, {animation: 150, touchStartThreshold: 10, preventOnFilter: false, filter: function(e) {
+      return false;
+    }, draggable: 'div.input-group', onMove: function(e) {
+      var result=true;
+      return result;
+    } });
+    this.setParent(parent);
+    if((typeof data != 'undefined') && data ) this.setValue(data);
+  }
+  singleInput(sender) {
+    let widget = sender.widget;
+    let value = sender.getValue();
+    if(widget.valuefilter) {
+      if(widget.valuefilter(sender, value)) {
+        sender.input.classList.remove('invalid');
+        sender.input.classList.add('valid');
+      } else {
+        sender.input.classList.remove('valid');
+        sender.input.classList.add('invalid');
+      }
+    }
+  }
+  multipleInput(sender) {
+    let widget = sender.widget;
+    let value = sender.getValue();
+    if(widget.valuefilter) {
+      if(widget.valuefilter(sender, value)) {
+        sender.input.classList.remove('is-invalid');
+        sender.input.classList.add('is-valid');
+      } else {
+        sender.input.classList.remove('is-valid');
+        sender.input.classList.add('is-invalid');
+      }
+    }
+    if(value == '') {
+      if(sender.node.nextSibling.nextSibling != null) {
+        sender.node.nextSibling.nextSibling.focus();
+        sender.node.remove();
+      }
+    } else {
+      if(sender.node.nextSibling.nextSibling == null) {
+        let obj = new widgets.input(sender.section, {value: '', inline: true}, null);
+        obj.widget = widget;
+        obj.section = sender.section;
+        obj.onInput = widget.multipleInput;       
+        obj.input.onpaste = widget.pasteText;
+      }
+    }
+  }
+  pasteText(sender) {
+    let data = sender.clipboardData.getData('text/plain').split(/\r\n|\r|\n/g);
+    if(data.length>1) {
+      sender.preventDefault = true;
+      sender = sender.explicitOriginalTarget.widget;
+      let widget = sender.widget;
+      while(sender.node.nextSibling.nextSibling != null) {
+        sender.node.nextSibling.nextSibling.remove();
+        sender.node.nextSibling.remove();
+      }
+      sender.setValue(data[0]);
+      if(widget.valuefilter) {
+        if(widget.valuefilter(sender, data[0])) {
+          sender.input.classList.remove('is-invalid');
+          sender.input.classList.add('is-valid');
+        } else {
+          sender.input.classList.remove('is-valid');
+          sender.input.classList.add('is-invalid');
+        }
+      }
+      for(let i=1; i<data.length; i++) {
+        if(data[i].trim()=='') continue;
+        let obj = new widgets.input(sender.section, {value: data[i], inline: true}, null);
+        obj.widget = widget;
+        obj.section = sender.section;
+        obj.onInput = widget.multipleInput;
+        if(widget.valuefilter) {
+          if(widget.valuefilter(obj, data[i])) {
+            obj.input.classList.remove('is-invalid');
+            obj.input.classList.add('is-valid');
+          } else {
+            obj.input.classList.remove('is-valid');
+            obj.input.classList.add('is-invalid');
+          }     
+        }
+        obj.input.onpaste = widget.pasteText;
+      }
+      let obj = new widgets.input(sender.section, {value: '', inline: true}, null);
+      obj.widget = widget;
+      obj.section = sender.section;
+      obj.onInput = widget.multipleInput;       
+      obj.input.onpaste = widget.pasteText;
+      return false;
+    }
+    return true;
+  }
+  createAction(key, value) {
+    var inputdiv = new widgets.section(null, {});
+    inputdiv.widget = this;
+    inputdiv.node.classList.add('input-group');
+    inputdiv.key = new widgets.input(inputdiv, {id: 'key', pattern: this.keypattern, value: key, inline: true}, null);
+    inputdiv.valuesection = new widgets.section(inputdiv, null, null);
+    inputdiv.valuesection.node.classList.add('custom-control');
+    if(this.multiple) {
+      let hasempty = false;
+      if(typeof value == 'string') value = [value];
+      for(let i in value) {
+        let obj = new widgets.input(inputdiv.valuesection, {value: value[i], inline: true}, null);
+        if(value[i]=='') hasempty = true;
+        obj.widget = this;
+        obj.section = inputdiv.valuesection;
+        obj.onInput = this.multipleInput;
+        obj.input.onpaste = this.pasteText;
+      }
+      if(!hasempty) {
+        let obj = new widgets.input(inputdiv.valuesection, {value: '', inline: true}, null);
+        obj.widget = this;
+        obj.section = inputdiv.valuesection;
+        obj.onInput = this.multipleInput;
+        obj.input.onpaste = this.pasteText;
+      }
+    } else {
+      let obj = new widgets.input(inputdiv.valuesection, {value: value, inline: true}, null);
+      obj.widget = this;
+      obj.onInput = this.singleInput;
+    }
+    inputdiv.btn = new widgets.button(inputdiv, {id: 'btn', class: 'danger', icon: 'oi oi-minus'}, '');
+    inputdiv.btn.entry = inputdiv;
+    inputdiv.btn.onClick=this.removeAction;
+    return inputdiv;
+  }
+  getAction(sender) {
+    let actiondata = {key: sender.widget.key.getValue()};
+    let values = sender.widget.valuesection.getValue();
+    if(this.multiple) {
+      actiondata.value = [];
+      for(let input in values) {
+        if(values[input] != '') actiondata.value.push(values[input]);
+      }
+    } else {
+      for(let input in values) {
+        actiondata.value = values[input];
+        break;
+      }
+    }
+    return actiondata;
+  }
+  removeAction(sender) {
+    var parent = sender.entry.node.parentNode;
+    parent.removeChild(sender.entry.node);
+    return false;
+  }
+  newAction(sender) {
+    var result = true;
+    var entry = sender.entry.widget.createAction('','');
+    entry.widget=sender.entry.widget;
+    entry.setParent(sender.entry.widget.inputdiv);
+    return result;
+  }
+  setValue(avalue) {
+    if(typeof avalue == 'string') {
+      let varr = avalue.split('=');
+      if(varr.length>1) {
+        avalue = {value: [{key: varr[0], value: varr[1]}]};
+      } else {
+        avalue = {value: [{key: varr[0], value: ''}]};
+      }
+    }
+    if((typeof avalue == 'object')&&(avalue instanceof Array)) {
+      avalue = {value: avalue};
+    } else if((typeof avalue == 'object')&&(typeof avalue.value == 'undefined')) {
+      let newvalue = [];
+      for(let i in avalue) {
+        newvalue.push({key: i, value: avalue[i]});
+      }
+      avalue = {value: newvalue};
+    }
+    if((typeof avalue.value == 'object')&&!(avalue.value instanceof Array)) {
+      let newvalue = [];
+      for(let i in avalue.value) {
+        newvalue.push({key: i, value: avalue.value[i]});
+      }
+      avalue.value = newvalue;
+    }
+    if((typeof avalue.id == 'undefined')&&(this.inputdiv.id == '')) avalue.id='keyvaluelist-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(typeof avalue.multiple != 'undefined') {
+      this.multiple=avalue.multiple;
+    }
+    if(typeof avalue.keypattern != 'undefined') {
+      this.keypattern=avalue.keypattern;
+    }
+    if(typeof avalue.valuefilter != 'undefined') {
+      this.valuefilter=avalue.valuefilter;
+    }
+    if(typeof avalue.id != 'undefined') {
+      this.inputdiv.id=avalue.id;
+      if(this.label) this.label.htmlFor=this.inputdiv.id;
+    }
+    if(typeof avalue.value != 'undefined') {
+      this.inputdiv.textContent='';
+      let count = 0;
+      for(var i in avalue.value) {
+        if(typeof avalue.value[i] == 'string') {
+          let varr = avalue.value[i].split('=', 2);
+          if(varr.length>1) {
+            avalue.value[i]={key: varr[0], value: varr[1]};
+          } else {
+            avalue.value[i]={key: varr[0], value: ''};
+          }
+          if(this.multiple) avalue.value[i].value = [avalue.value[i].value];
+        }
+        var entry=this.createAction(avalue.value[i].key, avalue.value[i].value);
+        entry.widget=this;
+        entry.setParent(this.inputdiv);
+        count++;
+      }
+      if(count==0) {
+        var entry = null;
+        if(this.multiple) {
+          entry = this.createAction('',['']);
+        } else {
+          entry = this.createAction('','');
+        }
+        entry.widget=this;
+        entry.setParent(this.inputdiv);
+      }
+      this.inputdiv.childNodes[0].widget.btn.setValue({onClick: this.newAction, class: 'success', icon: 'oi oi-plus'});
+    }
+    return true;
+  }
+  disable() {
+    var nodes = this.node.querySelectorAll('input');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=true;
+    }
+    nodes = this.node.querySelectorAll('button');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=true;
+    }
+    return true;
+  }
+  disabled() {
+    return this.inputdiv.btn.disabled;
+  }
+  enable() {
+    var nodes = this.node.querySelectorAll('input');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=false;
+    }
+    nodes = this.node.querySelectorAll('button');
+    for(var i=0; i<nodes.length; i++) {
+      nodes[i].disabled=false;
+    }
+    return true;
+  }
+  getID() {
+    return this.inputdiv.id;
+  }
+  getValue() {
+    var result={};
+    for(var i=0; i<this.inputdiv.childNodes.length; i++) {
+      let value = this.getAction(this.inputdiv.childNodes[i]);
+      if(value.key!='') result[value.key] = value.value;
+    }
+    return result;
+  }
+  resize() {
+    for(var i=0; i<this.inputdiv.childNodes.length; i++) {
+      this.inputdiv.childNodes[i].widget.resize();
+    }
+    super.resize();
+    return true;
+  }
+}
+
+widgets.progress=class progressWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.lastvalue = '';
+    this.node = document.createElement('div');
+    this.node.widget = this;
+    this.node.className='form-group col-12 col-md-6';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+    if(this.label) this.node.appendChild(this.label);
+    this.inputdiv = document.createElement('div');
+    this.inputdiv.widget = this;
+    this.inputdiv.className='progress';
+    this.input = document.createElement('div');
+    this.input.className='progress-bar';
+    this.input.setAttribute("role", "progressbar");
+    this.input.setAttribute("aria-valuemin", 0);
+    this.input.setAttribute("aria-valuemax", 100);
+    this.input.setAttribute("aria-valuenow", 0);
+    this.input.widget=this;
+    if((typeof data != 'undefined') && data ) this.setValue(data);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.input;
+      this.setParent(parent);
+      this.inputdiv = this.node.parentNode;
+    } else {
+      this.inputdiv.appendChild(this.input);
+      this.node.appendChild(this.inputdiv);
+      this.setParent(parent);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
+  }
+  setValue(avalue) {
+    if((typeof avalue == 'undefined')||avalue==null) avalue = {};
+    if(typeof avalue == 'number') {
+      avalue = {value: avalue};
+    } else if(typeof avalue == 'string') {
+      avalue = {value: Number(avalue)};
+    }
+    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='progress-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(typeof avalue.value != 'undefined') {
+      this.input.setAttribute('aria-valuenow', avalue.value);
+      this.input.style.width = avalue.value+'%';
+    }
+    if(typeof avalue.id != 'undefined') {
+      this.input.id=avalue.id;
+      if(this.label) this.label.htmlFor=this.input.id;
+    }
+    return true;
+  }
+  disable() {
+    this.input.disabled=true;
+    return true;
+  }
+  disabled() {
+    return this.input.disabled;
+  }
+  enable() {
+    this.input.disabled=false;
+    return true;
+  }
+  getID() {
+    return this.input.id;
+  }
+  getValue() {
+    return this.input.sgtAttribute("aria-valuenow");
+  }
+}
+
+widgets.volumemeter=class volumemeterWidget extends baseWidget {
+  constructor(parent, data, label, hint) {
+    super(parent,data,label,hint);
+    this.value = 0;
+    this.node = document.createElement('div');
+    this.node.widget = this;
+    this.node.className='custom-control-inline ml-3 mr-3';
+    if((typeof data != 'undefined') && (data != null) && (typeof data.expand != 'undefined') && data.expand) this.node.classList.remove('col-md-6');
+    if((parent instanceof widgets.section) && parent.content.classList.contains('element')) this.node.classList.remove('col-md-6');
+    if(this.label) this.node.appendChild(this.label);
+    this.inputdiv = document.createElement('div');
+    this.inputdiv.widget = this;
+    this.inputdiv.className='progress w-100';
+    this.input = document.createElement('canvas');
+    this.input.style.width='100%';
+    this.input.style.height='100%';   
+    this.input.widget=this;
+    this.canvasCtx = this.input.getContext("2d");
+    this.animate.bind(this);
+
+    if((typeof data != 'undefined') && data ) this.setValue(data);
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(!this.label)) {
+      this.node = this.input;
+      this.setParent(parent);
+      this.inputdiv = this.node.parentNode;
+    } else {
+      this.inputdiv.appendChild(this.input);
+      this.node.appendChild(this.inputdiv);
+      this.setParent(parent);
+    }
+    if((typeof data != 'undefined')&&(typeof data.inline != 'undefined')&&data.inline&&(this.label)) {
+      this.node.className = 'custom-control pl-0';
+    }
+  }
+  setValue(avalue) {
+    if((typeof avalue == 'undefined')||avalue==null) avalue = {};
+    if(typeof avalue == 'number') {
+      avalue = {value: avalue};
+    } else if(typeof avalue == 'string') {
+      avalue = {value: Number(avalue)};
+    }
+    if((typeof avalue.id == 'undefined')&&(this.input.id == '')) avalue.id='progress-'+Math.random().toString(36).replace(/[^a-z]+/g, '').substr(2);
+    if(typeof avalue.value != 'undefined') {
+      this.drawvalue = this.value;
+      this.value = avalue.value;
+      this.animate();  
+    }
+    if(typeof avalue.id != 'undefined') {
+      this.input.id=avalue.id;
+      if(this.label) this.label.htmlFor=this.input.id;
+    }
+    return true;
+  }
+  animate() {
+    
+    this.canvasCtx.fillStyle = 'rgb(255, 255, 255)';
+    this.canvasCtx.fillRect(0, 0, this.input.width, this.input.height);
+
+    let gradient = this.canvasCtx.createLinearGradient(0, 0, this.input.width, 0);
+
+    // Добавление трёх контрольных точек
+    gradient.addColorStop(0, 'rgb(54, 129, 0)');
+    gradient.addColorStop(.6, 'rgb(225, 216, 0)');
+    gradient.addColorStop(.8, 'rgb(225, 136, 0)');
+    gradient.addColorStop(1, 'rgb(196, 21, 0)');
+    
+    this.canvasCtx.fillStyle = gradient;
+    this.canvasCtx.fillRect(0, 0, this.input.width*this.drawvalue/100, this.input.height);
+    
+    if(this.value<this.drawvalue) {
+      this.drawvalue -= 4;
+      if(this.value>this.drawvalue) this.drawvalue=this.value;
+    }
+    else if(this.value>this.drawvalue) {
+      this.drawvalue += 4;
+      if(this.value<this.drawvalue) this.drawvalue=this.value;
+    }
+    if(this.drawvalue != this.value) {
+      requestAnimationFrame(() => {this.animate()});
+    } else {
+      this.canvasCtx.fillStyle = 'rgb(255, 255, 255)';
+      this.canvasCtx.fillRect(0, 0, this.input.width, this.input.height);
+      this.canvasCtx.fillStyle = gradient;
+      this.canvasCtx.fillRect(0, 0, this.input.width*this.value/100, this.input.height);
+    }
+  }
+  disable() {
+    this.input.disabled=true;
+    return true;
+  }
+  disabled() {
+    return this.input.disabled;
+  }
+  enable() {
+    this.input.disabled=false;
+    return true;
+  }
+  getID() {
+    return this.input.id;
+  }
+  getValue() {
+    return this.value;
+  }
+  resize() {
+    super.resize();
+    console.log('resize');
+    this.node.style.width ='0px';
+    setTimeout(() => {
+      if(this.node.offsetParent) {
+        let width = this.node.offsetParent.clientWidth - this.node.offsetLeft - 35;
+        this.node.style.width = width+'px';      
+      }
+    }, 100);
+    super.resize();
+  }
+
 }

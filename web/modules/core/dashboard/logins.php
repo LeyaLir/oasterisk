@@ -1,47 +1,43 @@
 <?php
 
-namespace core\dashboard\logins;
+namespace core;
 
-class Module {
+class LoginsDW extends DashboardWidget {
 
-  public function register() {
-    $result = array("path" => null, "menu" => 'Пользователи', "namespace" => 'manage/dashboard');
+  public static function info() {
+    $result = (object) array("title" => 'Пользователи', "name" => 'logins');
     return $result;
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkPriv('system_info');
-//    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('system_info');
     return $result;
   }
 
-  public function json() {
-    global $cache;
-    $result = array();
-    if(checkPriv('security_reader')) {
-      $result['logins'] = array();
-      $logins = $cache->get('logins');
-      foreach($logins as $login) {
-        if($login['profilename']=='') {
-          switch($login['profile']) {
-            case 'full_control': $login['profilename']='Полный доступ'; break;
-            case 'admin': $login['profilename']='Администратор'; break;
-            case 'technician': $login['profilename']='Проектировщик'; break;
-            case 'operator': $login['profilename']='Оператор'; break;
-            case 'agent': $login['profilename']='Агент'; break;
-            case 'manager': $login['profilename']='Руководитель'; break;
+  public function json(string $request, \stdClass $request_data) {
+    if(self::checkPriv('security_reader')) {
+      $return['logins'] = array();
+      $logins = $this->cache->get('logins');
+      if(is_array($logins)) foreach($logins as $login) {
+        if($login->profilename=='') {
+          switch($login->profile) {
+            case 'full_control': $login->profilename='Полный доступ'; break;
+            case 'admin': $login->profilename='Администратор'; break;
+            case 'technician': $login->profilename='Проектировщик'; break;
+            case 'operator': $login->profilename='Оператор'; break;
+            case 'agent': $login->profilename='Агент'; break;
+            case 'manager': $login->profilename='Руководитель'; break;
           }
         }
-        if(checkEffectivePriv('security_role', $login['profile'], 'security_reader')) $result['logins'][]=$login;
+        if(self::checkEffectivePriv('security_role', $login->profile, 'security_reader')) $return['logins'][]=$login;
       }
+      return $return;
     }
-    return $result;
+    return array();
   }
 
-  public function scripts() {
+  public function implementation() {
     printf("
     if(typeof data.logins != 'undefined') {
       if(data.logins.length) {
@@ -61,12 +57,10 @@ class Module {
  <div class='card-header'>
   Пользователи
  </div>
- <div class='card-block'>
+ <div class='card-block' style='height: 300px; overflow-y: auto;'>
  </div>
 </div>
     ");
   }
 
 }
-
-?>

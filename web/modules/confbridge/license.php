@@ -1,21 +1,17 @@
 <?php
 
-namespace confbridge\license;
+namespace confbridge;
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'license');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return true;
-  }
+class ConfbridgeLicense extends \module\License {
 
   public function info() {
     $agreement = file_get_contents(dirname(__FILE__).'/agreement.html');
-    $result = array("name" => 'Модуль конференц-связи', "codename" => 'oasterisk-confbridge', "valid" => checkLicense('oasterisk-confbridge'), "license" => getLicenseInfo('oasterisk-confbridge'), "agreement" => $agreement);
+    $result = new \stdClass();
+    $result->name = 'Модуль конференц-связи';
+    $result->codename = 'oasterisk-confbridge';
+    $result->valid = self::checkLicense('oasterisk-confbridge');
+    $result->license = self::getLicenseInfo('oasterisk-confbridge');
+    $result->agreement = $agreement;
     return $result;
   }
 

@@ -1,26 +1,17 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace codec;
 
-namespace core\codec\red;
+class red extends \module\Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-//    $result &= isset($modules['format']['red'])&&$modules['format']['red']['loaded'];
+//    $result &= self::checkModule('format', 'red', true);
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'T.140 Realtime Text with redundancy', "class" => 'red', "codec" => new self());
+  public static function info() {
+    $result = (object) array("title" => 'T.140 Realtime Text with redundancy', "name" => 'red');
     return $result;
   }
 
