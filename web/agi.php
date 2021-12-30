@@ -3,6 +3,8 @@
 
 set_include_path(get_include_path() . PATH_SEPARATOR . dirname(__DIR__));
 
+$request_data = new \stdClass();
+
 array_shift($_SERVER['argv']);
 foreach($_SERVER['argv'] as $arg) {
   $pieces = explode('=',$arg);
@@ -10,18 +12,18 @@ foreach($_SERVER['argv'] as $arg) {
     $real_key = $pieces[0];
     array_shift($pieces);
     $real_value = implode('=', $pieces);
-    $_GET[$real_key] = $real_value;
+    $request_data->$real_key = $real_value;
   } else {
-    $_GET[$pieces[0]] = true;
+    $real_key = $pieces[0];
+    $request_data->$real_key = true;
   }
 }
 
 session_start();
-
-if(!isset($_GET['agi'])) {
+if(!isset($request_data->agi)) {
  exit(201);
 }
-$location=$_GET['agi'];
+$location=$request_data->agi;
 
 require 'asterisk/asterisk.php';
 require 'web/modules.php';
@@ -29,23 +31,28 @@ require 'web/modules.php';
 $privileges = array();
 
 function startProcessing() {
-  global $agi;
-  global $cache;
-  global $webmodules;
+  global $_AGI;
+  global $_CACHE;
   global $location;
-  $agi = new AGI();
+  global $request_data;
+  $_AGI = new \AGI();
 
-  $cache = new Memcached;
-  $cache->addServer('localhost',0);
+  $_CACHE = new \Memcached();
+  $_CACHE->addServer('localhost',0);
 
-  if(isset($agi)) {
-    $webmodules = getModules();
-    $modules = getModulesByNamespace($location);
+  if(isset($_AGI)) {
+    updateModules();
+    $modules = findModulesByNamespace($location);
     if(count($modules)>0) {
       session_write_close();
       $retcode=0;
       foreach($modules as $module) {
-        $retcode|=$module->agi();
+        $classname = $module->class;
+        if(is_subclass_of($classname, 'AGIInterface')) {
+          $instance = new $classname();
+          $retcode|=$instance->agi($request_data);
+          unset($instance);
+        }
       }
       return $retcode;
     } else {
@@ -54,11 +61,11 @@ function startProcessing() {
   }
 }
 
-unset($agi);
+unset($_AGI);
 
 $agi_return=200;
 
-if(!isset($agi)) {
+if(!isset($_AGI)) {
   $agi_return = startProcessing();
 }
 

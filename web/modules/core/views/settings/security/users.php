@@ -1,195 +1,188 @@
 <?php
 
-namespace core\views\settings\security\users;
+namespace core;
 
-class Module {
+class UsersSecuritySettings extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'settings/security/users', "menu" => array("Пользователи", 1, "oi oi-key"), "namespace" => 'settings/security');
-    return $result;
+  public static function getLocation() {
+    return 'settings/security/users';
   }
 
-  public function mask2cidr($mask){
+  public static function getMenu() {
+    return (object) array('name' => 'Пользователи', 'prio' => 1, 'icon' => 'oi oi-key');
+  }
+
+  public static function mask2cidr($mask){
     $long = ip2long($mask);
     $base = ip2long('255.255.255.255');
     return 32-log(($long ^ $base)+1,2);
   }
   
-  public function check($write = false) {
+  public static function check() {
     $result = true;
-    $result &= checkPriv('security_reader');
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('security_reader');
     return $result;
   }
 
-  public static function getValue(&$array, $key, $default) {
-    if(isset($array[$key])) return $array[$key];
-    return $default;
+  public function reloadConfig() {
+    $this->ami->send_request('Command', array('Command' => 'manager reload'));
   }
 
-  public static function setValue(&$array, $key, $value) {
-    if(isset($array[$key])&&($value==="")) unset($array[$key]);
-    if($value!=='') $array[$key] = $value;
-    if(count($array)==0) return false;
-    return true;
-  }
-
-  public static function setSectionValue(&$array, $section, $key, $value) {
-    if(isset($array[$section])) {
-      if(!self::setValue($array[$section],$key,$value)&&(count($array[$section])==0)) unset($array[$section]);
-    }
-  }
-
-  public static function reloadConfig() {
-    global $ami;
-    $ami->send_request('Command', array('Command' => 'manager reload'));
-  }
-
-  public function json() {
-    global $permissions;
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $generalparams = '{
+      "secret": "",
+      "role": "",
+      "displayconnects": "yes",
+      "allowmultiplelogin": "yes",
+      "read": ",",
+      "write": ",",
+      "permit": [],
+      "deny": []
+    }';
+    $result = new \stdClass();
+    switch($request) {
       case "users": {
-        $reader = new \Piwik\Ini\ExtenReader();
-        $data = $reader->readFile('/etc/asterisk/manager.conf');
-        $comments = $reader->readComments('/etc/asterisk/manager.conf');
-        $result['users']=array();
-        foreach($data as $k => $v) {
-          if(isset($v[';secret'])) { 
-            $profiledata = getPermissions($k);
-            if(checkEffectivePriv('security_role', $profiledata['role'], 'security_reader')) {
-              $profile = array();
-              $profile['id'] = $k;
-              $profile['title'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
-              $result['users'][]=$profile;
+        $ini = new \INIProcessor('/etc/asterisk/manager.conf');
+        $profileList = array();
+        foreach($ini as $sectionName=>$section) {
+          if(isset($section->secret)) { 
+            $profiledata = self::getPermissions($sectionName);
+            if(self::checkEffectivePriv('security_role', $profiledata->role, 'security_reader')) {
+              $profile = new \stdClass();
+              $profile->id = $sectionName;
+              $profile->title = empty($section->getComment())?$sectionName:$section->getComment();
+              $profileList[]=$profile;
             }
           }
         }
+        $result = self::returnResult($profileList);
       } break;
       case "user-get": {
-        $profle = array();
-        $reader = new \Piwik\Ini\ExtenReader();
-        $data = $reader->readFile('/etc/asterisk/manager.conf');
-        $comments = $reader->readComments('/etc/asterisk/manager.conf');
-        $result['user']=array();
-        if(isset($data[$_GET['user']])) {
-          $k=$_GET['user'];
-          $v = $data[$k];
-          $profile = getPermissions($k);
-          if(checkEffectivePriv('security_role', $profile['role'], 'security_reader')) {
-            $profile['id'] = $k;
-            $profile['secret'] = self::getValue($v, ';secret', '');
-            $profile['inform'] = (self::getValue($v, ';displayconnects', 'no')=='yes');
-            $profile['multiple'] = (self::getValue($v, ';allowmultiplelogin', 'yes')=='yes');
-            $permit = self::getValue($v, ';permit', array());
-            if(!is_array($permit)) $permit=array($permit);
-            foreach($permit as $key => $val) {
+        $profile = new \stdClass();
+        $ini = new \INIProcessor('/etc/asterisk/manager.conf');
+        $user = $request_data->user;
+        if(isset($ini->$user)) {
+          $k = $user;
+          $v = $ini->$user;
+          //$v = $request_data->$k;
+          $profile = self::getPermissions($k);
+          unset($profile->rolename);
+          unset($profile->privs);
+          unset($profile->scope);
+          if(self::checkEffectivePriv('security_role', $profile->role, 'security_reader')) {
+            $profile->id = $k;
+            $params = $v->getDefaults($generalparams);
+            unset($params->role);
+            $profile = object_merge($profile, $params);
+            if($profile->read == null) $profile->read = array();
+            if($profile->write == null) $profile->write = array();
+            if($profile->deny == null) $profile->deny = array();
+            if($profile->permit == null) $profile->permit = array();
+            foreach($profile->permit as $key => $val) {
               $parts = explode('/', $val);
               if(strpos($parts[1],'.')!==false) $parts[1]=self::mask2cidr($parts[1]);
-              $permit[$key] = implode($parts,'/');
+              $profile->permit[$key] = implode('/',$parts);
             }
-            $profile['allow'] = $permit;
-            $profile['title'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
-            $result['user']=$profile;
-            $result['readonly']=!checkEffectivePriv('security_role', $profile['role'], 'security_writer');
+            $comment = $v->getComment();
+            $profile->name = empty($comment)?$k:$comment;
+            $result = self::returnResult(array('user' => $profile,
+             'readonly' => !self::checkEffectivePriv('security_role', $profile->role, 'security_writer')));
           }
         }
       } break;
       case "user-set": {
-        if(isset($_GET['id'])) {
-          $profiledata = getPermissions($_GET['id']);
-          if(checkEffectivePriv('security_role', $profiledata['role'], 'security_writer')&&
-             (!isset($_GET['role'])||
-              (isset($_GET['role'])&&checkEffectivePriv('security_role', $_GET['role'], 'security_writer'))
+        if(isset($request_data->id)) {
+          $profiledata = self::getPermissions($request_data->id);
+          $haspriv = false;
+          if($profiledata !== null) {
+            $haspriv = self::checkEffectivePriv('security_role', $profiledata->role, 'security_writer');
+          } else {
+            $haspriv = true;
+          }
+          if($haspriv&&
+             (!isset($request_data->role)||
+              (isset($request_data->role)&&self::checkEffectivePriv('security_role', $request_data->role, 'security_writer'))
              )
             ) {
-            $reader = new \Piwik\Ini\ExtenReader();
-            $data = $reader->readFile('/etc/asterisk/manager.conf');
-            $comments = $reader->readComments('/etc/asterisk/manager.conf');
-            $writer = new \Piwik\Ini\ExtenWriter();
-            if(isset($_GET['orig_id'])&&($_GET['orig_id']!='')&&($_GET['orig_id']!=$_GET['id'])) {
-              if(isset($data[$_GET['id']])) {
-                $result['id']=';exists';
+            $id = $request_data->id;
+            $ini = new \INIProcessor('/etc/asterisk/manager.conf');
+            if(isset($request_data->orig_id)&&($request_data->orig_id!='')&&($request_data->orig_id!=$request_data->id)) {
+              $orig_id = $request_data->orig_id;
+              if(isset($ini->$id)) {
+                $result = self::returnError('danger', 'Пользователь уже существует');
                 break;
               }
-              if(isset($data[$_GET['orig_id']]))
-                unset($data[$_GET['orig_id']]);
+              if(isset($ini->$orig_id))
+                unset($ini->$orig_id);
             }
-            if((!isset($_GET['orig_id']))||$_GET['orig_id']=='') {
-              if(isset($data[$_GET['id']])) {
-                $result['id']=';exists';
+            if((!isset($request_data->orig_id))||$request_data->orig_id=='') {
+              if(isset($ini->$id)) {
+                $result = self::returnError('danger', 'Пользователь уже существует');
                 break;
-              } else {
-                $data[$_GET['id']]=array();
               }
             }
-            if(isset($_GET['allow'])) {
-              self::setSectionValue($data, $_GET['id'], ';deny', array('0.0.0.0/0'));
-              self::setSectionValue($data, $_GET['id'], ';permit', $_GET['allow']); 
+            $profile = new \stdClass();
+            if($request_data->permit!=='false') {
+              $profile->deny = array('0.0.0.0/0');
+              $profile->permit = $request_data->permit; 
             } else {
-              self::setSectionValue($data, $_GET['id'], ';deny', array());
-              self::setSectionValue($data, $_GET['id'], ';permit', array());
+              $profile->deny = array();
+              $profile->permit = array();
             }
-            if(isset($_GET['secret'])&&strlen($_GET['secret'])) {
-              self::setSectionValue($data, $_GET['id'], ';secret', $_GET['secret']);
+            if(isset($request_data->secret)&&strlen($request_data->secret)) {
+              $profile->secret = $request_data->secret;
             } else {
-              $result['id']=';nopwd';
+              $result = self::returnError('danger', 'Пароль не указан');
               break;
             }
-            if(isset($_GET['role'])) {
-              if(($_SESSION['login']==$_GET['id'])&&($_GET['role']!=getPermissions($_GET['id'])['role'])) {
-                $result['id']=';self';
+            if(isset($request_data->role)) {
+              if(($_SESSION['login']==$request_data->id)&&($request_data->role!=self::getPermissions($request_data->id)->role)) {
+                $result = self::returnError('danger', 'Нельзя изменить привилегии самому себе');
                 break;
               } else {
-                self::setSectionValue($data, $_GET['id'], ';role', $_GET['role']);
-                $role=getRole($_GET['role']);
+                $profile->role = $request_data->role;
+                $role=self::getRole($request_data->role);
                 if($role) {
-                  $rights=expandPrivs($role['privs']);
+                  $rights=self::expandPrivs($role->privs);
                   if($rights) {
-                    self::setSectionValue($data, $_GET['id'], ';read', implode(',',$rights['read']));
-                    self::setSectionValue($data, $_GET['id'], ';write', implode(',',$rights['write']));
+                    $profile->read = $rights->read;
+                    $profile->write = $rights->write;
                   }
                 }
               }
             }
-            if(isset($_GET['title'])) $comments[$_GET['id']][';title']=$_GET['title'];
-            if(isset($_GET['inform'])) self::setSectionValue($data, $_GET['id'], ';displayconnects', ($_GET['inform']=='true')?'yes':'no');
-            if(isset($_GET['multiple'])) self::setSectionValue($data, $_GET['id'], ';allowmultiplelogin', ($_GET['multiple']=='true')?'yes':'no');
-            $writer->comments=$comments;
-            file_put_contents('/etc/asterisk/manager.conf', $writer->writeToString($data));
-            $result['id']=$_GET['id'];
-            self::reloadConfig();
+            if(isset($request_data->name)) $ini->$id->setComment($request_data->name);
+            $profile->displayconnects = $request_data->displayconnects;
+            $profile->allowmultiplelogin = $request_data->allowmultiplelogin;
+            $ini->$id->setDefaults($generalparams, $profile);
+            $ini->save();
+            $result = self::returnSuccess();
+            $this->reloadConfig();
           } else {
-            $result['id']=';deny';
+            $result = self::returnError('danger', 'Доступ запрещён');
           }
         }
       } break;
       case "user-remove": {
-        if(isset($_GET['id'])) {
-          $profiledata = getPermissions($_GET['id']);
-          if(checkEffectivePriv('security_role', $profiledata['role'], 'security_writer')) {
-            $result['id']='';
-            $reader = new \Piwik\Ini\ExtenReader();
-            $data = $reader->readFile('/etc/asterisk/manager.conf');
-            if($_SESSION['login']==$_GET['id']) {
-              $result['id']=';self';
+        if(isset($request_data->id)) {
+          $id = $request_data->id;
+          $profiledata = self::getPermissions($id);
+          if(self::checkEffectivePriv('security_role', $profiledata->role, 'security_writer')) {
+            $ini = new \INIProcessor('/etc/asterisk/manager.conf');
+            if($_SESSION['login']==$id) {
+              $result = self::returnError('danger', 'Невозможно удалить самого себя');
             } else {
-              if(isset($data[$_GET['id']])) {
-                $k = $_GET['id'];
-                $v = $data[$k];
-                unset($data[$_GET['id']]);
-                $result['id']=$k;
-                $comments = $reader->readComments('/etc/asterisk/sip.conf');
-                $writer = new \Piwik\Ini\ExtenWriter();
-                $writer->comments=$comments;
-                file_put_contents('/etc/asterisk/manager.conf', $writer->writeToString($data));
-                self::reloadConfig();
+              if(isset($ini->$id)) {
+                unset($ini->$id);
+                $result = self::returnSuccess();
+                $ini->save();
+                $this->reloadConfig();
               } else {
-                $result['id']=';nonexists';
+                $result = self::returnError('danger', 'Пользователя с таким идентификатором не существует');
               }
             }
           } else {
-            $result['id']=';deny';
+            $result = self::returnError('danger', 'Доступ запрещён');
           }
         }
       } break;
@@ -198,77 +191,75 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
-    global $location;
     ?>
     <script>
-      var user_id='<?php echo $_GET['id']; ?>';
+      var user_id='<?php echo (isset($_GET['id'])?$_GET['id']:''); ?>';
       var roles=[];
       function updateUsers() {
-        $.getJSON('/<?=$location?>',{json: 'users'}).done(function(data) {
+        sendRequest('users').success(function(data) {
           var hasactive=false;
           var items=[];
-          if(data.users.length) {
-            for(var i = 0; i < data.users.length; i++) {
-              if(data.users[i].id==user_id) hasactive=true;
-              items.push({id: data.users[i].id, title: data.users[i].title, active: data.users[i].id==user_id});
+          if(data.length) {
+            for(var i = 0; i < data.length; i++) {
+              if(data[i].id==user_id) hasactive=true;
+              items.push({id: data[i].id, title: data[i].title, active: data[i].id==user_id});
             }
           };
           rightsidebar_set('#sidebarRightCollapse', items);
           if(!hasactive) {
             card.hide();
-            window.history.pushState(user_id, $('title').html(), '/<?=$location?>');
+            window.history.pushState(user_id, $('title').html(), '/'+urilocation);
             user_id='';
             rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
             sidebar_apply(null);
-            if(data.users.length>0) loadUser(data.users[0].id);
+            if(data.length>0) loadUser(data[0].id);
           } else {
             loadUser(user_id);
           }
+          return false;
         });
       }
 
       function getRoles() {
-        $.getJSON('/<?=$location?>',{json: 'roles'}).done(function(data) {
-          roles=data.roles;
-          for(var i=0; i<roles.length; i++) {
-            if(roles[i].title=='') {
-              switch(roles[i].id) {
-                case 'full_control': roles[i].title='Полный доступ'; break;
-                case 'admin': roles[i].title='Администратор'; break;
-                case 'technician': roles[i].title='Проектировщик'; break;
-                case 'operator': roles[i].title='Оператор'; break;
-                case 'agent': roles[i].title='Агент'; break;
-                case 'manager': roles[i].title='Руководитель'; break;
+        sendRequest('roles').success(function(data) {
+          for(var i=0; i<data.length; i++) {
+            if(data[i].title=='') {
+              switch(data[i].id) {
+                case 'full_control': data[i].title='Полный доступ'; break;
+                case 'admin': data[i].title='Администратор'; break;
+                case 'technician': data[i].title='Проектировщик'; break;
+                case 'operator': data[i].title='Оператор'; break;
+                case 'agent': data[i].title='Агент'; break;
+                case 'manager': data[i].title='Руководитель'; break;
               }
             }
-            roles[i]={id: roles[i].id, text: roles[i].title};
+            data[i]={id: data[i].id, text: data[i].title};
           }
-          card.setValue({role: roles});
+          card.setValue({role: data});
+          return false;
         });
       }
 
       function loadUser(user) {
-        $.getJSON('/<?=$location?>',{json: 'user-get', user: user}).done(function(data) {
+        sendRequest('user-get', {user: user}).success(function(data) {
           rightsidebar_activate('#sidebarRightCollapse', user);
           rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
           sidebar_apply(sbapply);
           user_id=data.user.id;
-          data.user.name=data.user.id;
-          data.user.desc=data.user.title;
-          data.user.allow={value: data.user.allow, clean: true};
+          data.user.permit={value: data.user.permit, clean: true};
           card.setValue(data.user);
           card.show();
           if(data.readonly) card.disable(); else card.enable();
-          window.history.pushState(user_id, $('title').html(), '/<?=$location?>?id='+user_id);
+          window.history.pushState(user_id, $('title').html(), '/'+urilocation+'?id='+user_id);
           rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
+          return false;
         });
       }
 
       function addUser() {
         user_id='';
         rightsidebar_activate('#sidebarRightCollapse', null);
-        var data={name: 'new_user', desc: 'Новый пользователь', passwd: '', role: 'full_control', inform: false, multiple: true, allow: {value: ['127.0.0.1/32'], clean: true}};
+        var data={id: 'new_user', name: 'Новый пользователь', secret: '', role: 'full_control', displayconnects: false, allowmultiplelogin: true, permit: {value: ['127.0.0.1/32'], clean: true}};
         card.setValue(data);
         card.enable();
         card.show();
@@ -279,22 +270,11 @@ class Module {
       function removeUser() {
         showdialog('Удаление пользователя','Вы уверены что действительно хотите удалить пользователя системы?',"error",['Yes','No'],function(e) {
           if(e=='Yes') {
-            var data = {};
-            data.json = 'user-remove';
-            data.id = user_id;
-            $.getJSON('/<?=$location?>', data).done(function(data) {
-              if(data.id[0]==';') {
-                switch(data.id) {
-                  case ";deny": showalert('danger','Доступ запрещён'); break;
-                  case ";noexists": showalert('danger','Пользователя системы с таким идентификатором не существует'); break;
-                  case ";self": showalert('danger','Нельзя удалить самого себя'); break;
-                }
-              } else {
-                showalert('success','Пользователь системы успешно удален');
-                user_id=''
-                updateUsers();
-              }
+            sendRequest('user-remove', {id: user_id}).success(function(data) {
+              user_id=''
+              updateUsers();
               user_id='';
+              return true;
             });
           }
         });
@@ -303,21 +283,10 @@ class Module {
       function sendUserData() {
         var data = card.getValue();
         data.orig_id = user_id;
-        data.id = data.name;
-        data.title = data.desc;
-        $.ajax({ type: 'GET', url: '/<?=$location?>?json=user-set', dataType: 'json', data: data}).done(function(data) {
-          if(data.id[0]==';') {
-            switch(data.id) {
-              case ";deny": showalert('danger','Доступ запрещён'); break;
-              case ";exists": showalert('danger','Пользователь системы с таким идентификатором уже существует'); break;
-              case ";self": showalert('danger','Невозможно изменить права доступа текущего пользователя'); break;
-              case ";nopwd": showalert('danger','Пароль пользователя системы не заполнен'); break;
-            }
-          } else {
-            showalert('success','Пользователь системы успешно изменен');
-            user_id=data.id;
-            updateUsers();
-          }
+        sendRequest('user-set', data).success(function() {
+          user_id=data.id;
+          updateUsers();
+          return true;
         });
       }
  
@@ -325,9 +294,8 @@ class Module {
         var proceed = false;
         var data = card.getValue();
         data.orig_id = user_id;
-        data.id = data.name;
         if(data.id=='') {
-          showalert('warning','Не задан логин пользователя');
+          showalert('warning', 'Не задан логин пользователя');
           return false;
         }
         if((data.orig_id!='')&&(data.id!=data.orig_id)) {
@@ -356,7 +324,7 @@ class Module {
       }
 
 <?php
-  if(in_array('security_writer', $permissions['privs'])) {
+  if(self::checkPriv('security_writer')) {
 ?>
 
       function sbadd(e) {
@@ -389,16 +357,29 @@ class Module {
         rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
         sidebar_apply(null);
         card = new widgets.section(rootcontent,null);
-        obj = new widgets.input(card, {id: 'name', pattern: '[a-zA-Z0-9_-]+', placeholder: 'unique_id'}, "Логин", "Уникальный идентификатор пользователя");
-        obj = new widgets.input(card, {id: 'desc'}, "Отображаемое имя");
+        obj = new widgets.input(card, {id: 'id', pattern: '[a-zA-Z0-9_-]+', placeholder: 'unique_id'}, "Логин", "Уникальный идентификатор пользователя");
+        obj = new widgets.input(card, {id: 'name'}, "Отображаемое имя");
+        <?php
+        if(findModuleByPath('settings/security/seczones')) {
+          $zonesmodule=getModuleByClass('core\SecZones');
+          if($zonesmodule) $zonesmodule->getCurrentSeczones();
+          if($zonesmodule&&!self::checkZones()) {
+            printf('var values = [];');
+            foreach($zonesmodule->getSeczones() as $zone => $name) {
+              printf('values.push({id: "%s", text: "%s"});', $zone, $name);
+            }
+            printf('obj = new widgets.collection(card, {id: "zones", value: values}, "Зоны безопасности");');
+          }
+        }
+        ?>
         obj = new widgets.input(card, {id: 'secret', password: true}, "Пароль пользователя");
         obj = new widgets.select(card, {id: 'role', search: false}, "Профиль безопасности");
-        obj = new widgets.toggle(card, {single: true, id: 'inform', value: false}, "Уведомления о действиях пользователя");
-        obj = new widgets.toggle(card, {single: true, id: 'multiple', value: false}, "Разрешить несколько сессий");
-        obj = new widgets.iplist(card, {id: 'allow'}, "Разрешенные адреса", "Укажите адреса, с которых разрешен вход данному пользователю.");
+        obj = new widgets.toggle(card, {single: true, id: 'displayconnects', value: false}, "Уведомления о действиях пользователя");
+        obj = new widgets.toggle(card, {single: true, id: 'allowmultiplelogin', value: false}, "Разрешить несколько сессий");
+        obj = new widgets.iplist(card, {id: 'permit'}, "Разрешенные адреса", "Укажите адреса, с которых разрешен вход данному пользователю.");
 
 <?php
-  if(!checkPriv('security_writer')) {
+  if(!self::checkPriv('security_writer')) {
 ?>
     card.disable();
 <?php
@@ -413,10 +394,6 @@ class Module {
   }
 
   public function render() {
-    $roommodules=getModulesByNameSpace('settings/security');
-    foreach($roommodules as $module) {
-      if($module->method_exists('dialogs')) $module->dialogs();
-    }
     ?>
         <input type="password" hidden/>
     <?php

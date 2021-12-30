@@ -1,10 +1,8 @@
 <?php
 
-namespace chan_sip\zone;
+namespace sip;
 
-require_once 'web/seczone.php';
-
-class Module extends \SecZone {
+class SIPSecZone extends \core\SecZone {
 
   protected static $zoneclass = 'sip';
   protected static $zonename = 'Учетные записи SIP';

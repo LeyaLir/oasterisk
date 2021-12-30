@@ -1,66 +1,73 @@
 <?php
 
-namespace core\views\settings\security\seczones;
+namespace core;
 
-class Module {
+class SecZonesSecuritySettings extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'settings/security/seczones', "menu" => array("Зоны безопасности", 3, "oi oi-magnifying-glass"), "namespace" => 'settings/security');
-    return $result;
+  public static function getLocation() {
+    return 'settings/security/seczones';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return (object) array('name' => 'Зоны безопасности', 'prio' => 3, 'icon' => 'oi oi-magnifying-glass');
+  }
+
+  public static function check() {
     $result = true;
-    $result &= checkPriv('security_reader');
-    if(isset($permissions['zones'])&&count($permissions['zones'])) $result = false;
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('security_reader');
+    if(self::checkZones()) $result = false;
     return $result;
   }
 
-  public function json() {
-    global $permissions;
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $result = new \stdClass();
+    $zonesmodule=new \core\SecZones();
+    switch($request) {
       case "seczones": {
-        $zonesmodule=getmoduleByNameSpace('core/seczones');
-        if($zonesmodule) {
-          $result['zones']=array();
-          foreach($zonesmodule->getSeczones() as $zone => $name) {
-            $result['zones'][]=array('id' => $zone, 'title' => $name);
-          }
+        $zones = array();
+        foreach($zonesmodule->getSeczones() as $zone => $name) {
+          $zones[]=(object) array('id' => $zone, 'title' => $name);
         }
+        $result = self::returnResult($zones);
       } break;
       case "seczone-get": {
-        $zonesmodule=getmoduleByNameSpace('core/seczones');
-        if($zonesmodule) {
-          $result['zone']=$zonesmodule->getSeczone($_GET['seczone']);
-          $result['classes'] = array();
-          $classes = $zonesmodule->getSeczoneClasses();
-          foreach($classes as $zoneclass) {
-            $result['classes']['zone_'.$zoneclass['class']]=array();
-            $objects = $zonesmodule->getSeczoneObjects($_GET['seczone'], $zoneclass['class']);
-            foreach($objects as $object_id => $object_name) {
-              $result['classes']['zone_'.$zoneclass['class']][] = array('id' => $object_id, 'text' => $object_name);
-            }
+        $zoneinfo = new \stdClass();
+        $zoneinfo->zone=$zonesmodule->getSeczone($request_data->seczone);
+        $zoneinfo->classes = new \stdClass();
+        $classes = $zonesmodule->getSeczoneClasses();
+        foreach($classes as $zoneclass) {
+          $zonename = 'zone_'.$zoneclass->class;
+          $zoneinfo->classes->$zonename=array();
+          $objects = $zonesmodule->getSeczoneObjects($request_data->seczone, $zoneclass->class);
+          foreach($objects as $object_id => $object_name) {
+            $zoneinfo->classes->$zonename[] = (object) array('id' => $object_id, 'text' => $object_name);
           }
         }
+        $result = self::returnResult($zoneinfo);
       } break;
       case "seczone-set": {
-        if(isset($_GET['id'])&&in_array('security_writer', $permissions['privs'])) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
-          if($zonesmodule) {
-            $result['zone']=$zonesmodule->setSeczone(isset($_GET['orig_id'])?$_GET['orig_id']:null, $_GET['id'], $_GET['title'], $_GET['privs']);
+        if(isset($request_data->id)&&self::checkPriv('security_writer')) {
+          if($request_data->privs === 'false') $request_data->privs = array();
+          $createresult = $zonesmodule->setSeczone(isset($request_data->orig_id)?$request_data->orig_id:null, $request_data->id, $request_data->title, $request_data->privs);
+          switch($createresult) {
+            case 0: $result = self::returnSuccess(); break;
+            case 2: $result = self::returnError('danger', 'Зона безопасности с таким идентификатором уже существует'); break;
+            default: $result = self::returnError('danger', 'Невозможно сохранить зону безопасности');
           }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
       case "seczone-remove": {
-        if(isset($_GET['id'])&&in_array('security_writer', $permissions['privs'])) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
-          if($zonesmodule) {
-            $result['zone']=$zonesmodule->removeSeczone($_GET['id']);
+        if(isset($request_data->id)&&self::checkPriv('security_writer')) {
+          $removeresult = $zonesmodule->removeSeczone($request_data->id);
+          switch($removeresult) {
+            case 0: $result = self::returnSuccess(); break;
+            case 2: $result = self::returnError('danger', 'Зоны безопасности с таким идентификатором не существует'); break;
+            default: $result = self::returnError('danger', 'Невозможно удалить зону безопасности');
           }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
     }
@@ -68,9 +75,6 @@ class Module {
   }
 
   public function scripts() {
-    global $internal_priveleges;
-    global $permissions;
-    global $location;
     ?>
     <script>
       var seczone_id='<?php echo (isset($_GET['id'])?$_GET['id']:"null"); ?>';
@@ -78,31 +82,32 @@ class Module {
       var dummyclasses = {};
 
       function updateseczones() {
-        $.getJSON('/<?=$location?>',{json: 'seczones'}).done(function(data) {
+        sendRequest('seczones').success(function(data) {
           var hasactive=false;
           var items=[];
-          if(data.zones.length) {
-            for(var i = 0; i < data.zones.length; i++) {
-              if(data.zones[i].id==seczone_id) hasactive=true;
-              items.push({id: data.zones[i].id, title: data.zones[i].title, active: data.zones[i].id==seczone_id});
+          if(data.length) {
+            for(var i = 0; i < data.length; i++) {
+              if(data[i].id==seczone_id) hasactive=true;
+              items.push({id: data[i].id, title: data[i].title, active: data[i].id==seczone_id});
             }
           };
           rightsidebar_set('#sidebarRightCollapse', items);
           if(!hasactive) {
             card.hide();
-            window.history.pushState(seczone_id, $('title').html(), '/<?=$location?>');
+            window.history.pushState(seczone_id, $('title').html(), '/'+urilocation);
             seczone_id='';
             rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
             sidebar_apply(null);
-            if(data.zones.length>0) loadseczone(data.zones[0].id);
+            if(data.length>0) loadseczone(data[0].id);
           } else {
             loadseczone(seczone_id);
           }
+          return false;
         });
       }
 
       function loadseczone(seczone) {
-        $.getJSON('/<?=$location?>',{json: 'seczone-get', seczone: seczone}).done(function(data) {
+        sendRequest('seczone-get', {seczone: seczone}).success(function(data) {
           rightsidebar_activate('#sidebarRightCollapse', seczone);
           rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
           sidebar_apply(sbapply);
@@ -110,6 +115,7 @@ class Module {
           data.zone.name=data.zone.id;
           data.zone.desc=data.zone.title;
           delete data.zone.id;
+          data.zone.privs={uncheck: true, value: data.zone.privs};
           card.setValue(data.zone);
           for(zoneclass in data.classes) {
             if(data.classes[zoneclass].length==0) {
@@ -121,14 +127,15 @@ class Module {
           }
           card.setValue(data.classes);
 <?php
-  if(!in_array('security_writer', $permissions['privs'])) {
+  if(!self::checkPriv('security_writer')) {
 ?>
           card.disable();
 <?php
   }
 ?>
-          window.history.pushState(seczone_id, $('title').html(), '/<?=$location?>?id='+seczone_id);
+          window.history.pushState(seczone_id, $('title').html(), '/'+urilocation+'?id='+seczone_id);
           card.show();
+          return false;
         });
       }
 
@@ -149,19 +156,12 @@ class Module {
         showdialog('Удаление зоны безопасности','Вы уверены что действительно хотите удалить зону безопасности?',"error",['Yes','No'],function(e) {
           if(e=='Yes') {
             var data = {};
-            data.json = 'seczone-remove';
             data.id = seczone_id;
-            $.getJSON('/<?=$location?>', data).done(function(data) {
-              if(data.zone[0]==';') {
-                switch(data.zone) {
-                  case ";noexists": showalert('danger','Зоны безопасности с таким идентификатором не существует'); break;
-                }
-              } else {
-                showalert('success','Зона безопасности успешно удалена');
-                seczone_id='';
-                updateseczones();
-              }
+            sendRequest('seczone-remove', data).success(function(data) {
+              showalert('success','Зона безопасности успешно удалена');
               seczone_id='';
+              updateseczones();
+              return false;
             });
           }
         });
@@ -173,16 +173,11 @@ class Module {
         data.orig_id = seczone_id;
         data.id = data.name;
         data.title = data.desc;
-        $.ajax({ type: 'GET', url: '/<?=$location?>?json=seczone-set', dataType: 'json', data: data}).done(function(data) {
-          if(data.zone[0]==';') {
-            switch(data.zone) {
-              case ";exists": showalert('danger','Зона безопасности с таким идентификатором уже существует'); break;
-            }
-          } else {
-            showalert('success','Зона безопасности успешно изменена');
-            seczone_id=data.zone;
-            updateseczones();
-          }
+        sendRequest('seczone-set', data).success(function() {
+          showalert('success','Зона безопасности успешно изменена');
+          seczone_id=data.id;
+          updateseczones();
+          return false;
         });
       }
  
@@ -222,7 +217,7 @@ class Module {
       }
 
 <?php
-  if(in_array('security_writer', $permissions['privs'])) {
+  if(self::checkPriv('security_writer')) {
 ?>
 
       function sbadd(e) {
@@ -264,16 +259,14 @@ class Module {
         var cont = null;
         obj = new widgets.list(security_cont, {id: 'privs', checkbox: true}, "Набор привилегий безопасности", "Задаёт набор привилегий для объектов, включенных в зону безопасности.<br>Если привилегии не назначены, набор привилегий наследуется исходя из текущих привилегий профиля безопасности.");
 <?php
-            $zonesmodule=getmoduleByNameSpace('core/seczones');
-            if($zonesmodule) {
-              $classes = $zonesmodule->getSeczoneClasses();
-              foreach($classes as $zoneclass) {
-                printf('dummyclasses.zone_%s = [];', $zoneclass['class']);
-                printf('cont = new widgets.section(objects_cont, null, "%s");', $zoneclass['name']);
-                printf('new widgets.list(cont, {id: "zone_%s"});', $zoneclass['class']);
-              }
+            $zonesmodule = new \core\SecZones();
+            $classes = $zonesmodule->getSeczoneClasses();
+            foreach($classes as $zoneclass) {
+              printf('dummyclasses.zone_%s = [];', $zoneclass->class);
+              printf('cont = new widgets.section(objects_cont, null, "%s");', $zoneclass->name);
+              printf('new widgets.list(cont, {id: "zone_%s"});', $zoneclass->class);
             }
-            $privs = array_keys($internal_priveleges);
+            $privs = array_keys(self::$internal_priveleges);
             foreach($privs as $info) {
               switch($info) {
                 case "system_info": {
@@ -327,7 +320,7 @@ class Module {
               }
               printf('obj.setValue([{id: "%s", text: "%s"}]);', $info, $name);
             }
-  if(!in_array('security_writer', $permissions['privs'])) {
+  if(!self::checkPriv('security_writer')) {
 ?>
        card.disable();
 <?php

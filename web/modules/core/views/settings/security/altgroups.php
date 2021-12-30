@@ -1,73 +1,55 @@
 <?php
 
-namespace core\views\settings\security\altgroups;
+namespace core;
 
-class Module {
+class AltGroupSecuritySettings extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'settings/security/altgroups', "menu" => array("Профили безопасности", 2, "oi oi-people"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/security/altgroups';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return (object) array('name' => 'Профили безопасности', 'prio' => 2, 'icon' => 'oi oi-people');
+  }
+
+  public static function check() {
     $result = true;
-    $result &= checkPriv('security_reader');
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('security_reader');
     return $result;
   }
 
-  public static function getValue(&$array, $key, $default) {
-    if(isset($array[$key])) return $array[$key];
-    return $default;
-  }
-
-  public static function setValue(&$array, $key, $value) {
-    if(isset($array[$key])&&($value==="")) unset($array[$key]);
-    if($value!=='') $array[$key] = $value;
-    if(count($array)==0) return false;
-    return true;
-  }
-
-  public static function setSectionValue(&$array, $section, $key, $value) {
-    if(isset($array[$section])) {
-      if(!self::setValue($array[$section],$key,$value)&&(count($array[$section])==0)) unset($array[$section]);
-    }
-  }
-
-  public static function reloadConfig() {
-    global $ami;
-    $ami->send_request('Command', array('Command' => 'manager reload'));
+  public function reloadConfig() {
+    $this->ami->send_request('Command', array('Command' => 'manager reload'));
   }
 
   public static function &addMenu(&$menu, $link, $icon, $title, &$submenu=null, $active=false) {
      $entry=&$menu[];
-     $entry=array('id' => $link, 'icon' => $icon, 'text' => $title, 'value' => &$submenu, 'active' => $active);
+     $entry=(object) array('id' => $link, 'icon' => $icon, 'text' => $title, 'value' => &$submenu, 'active' => $active);
      return $entry;
   }
 
   public function getScopes() {
-     global $webmodules;
+     $webmodules = findModulesByClass('core\MenuModule');
      $tmpmenu = array();
-     $tmpmenu['manage']=array('data'=> array('Управление',1,'oi oi-dashboard'), 'islink' => false, 'submenu' => array(), 'objects' => null);
-     $tmpmenu['settings']=array('data'=> array('Настройки',2,'oi oi-wrench'), 'islink' => false, 'submenu' => array(), 'objects' => null);
-     $tmpmenu['cdr']=array('data'=> array('Журналы',3,'oi oi-calendar'), 'islink' => false, 'submenu' => array(), 'objects' => null);
-//   $tmpmenu['help']=array('data'=> array('Справка',4,'oi oi-book'), 'islink' => false, 'submenu' => array(), 'objects' => null);
+     $tmpmenu['manage']=(object) array('data'=> (object) array('name' => 'Управление', 'prio' => 1, 'icon' => 'oi oi-dashboard'), 'islink' => false, 'submenu' => array(), 'objects' => null);
+     $tmpmenu['settings']=(object) array('data'=> (object) array('name' => 'Настройки', 'prio' => 2,'icon' => 'oi oi-wrench'), 'islink' => false, 'submenu' => array(), 'objects' => null);
+     $tmpmenu['cdr']=(object) array('data'=> (object) array('name' => 'Журналы', 'prio' => 3, 'icon' => 'oi oi-calendar'), 'islink' => false, 'submenu' => array(), 'objects' => null);
+     $tmpmenu['statistics']=(object) array('data'=> (object) array('name' => 'Аналитика', 'prio' => 4, 'icon' => 'oi oi-bar-chart'), 'islink' => false, 'submenu' => array(), 'objects' => null);
+//   $tmpmenu['help']=(object) array('data'=> (object) array('name' => 'Справка', 'prio' => 5, 'icon' => 'oi oi-book'), 'islink' => false, 'submenu' => array(), 'objects' => null);
      $maxpath=0;
-     foreach($webmodules as $path => $module) {
-       if(!is_numeric($path)) {
-         $item = $module->getMenu();
-         $mp = substr_count($path, '/');
-         if($mp>$maxpath) $maxpath=$mp;
-         if($item) {
-           $tmpmenu[$path]=array('data' => $item, 'islink' => $module->method_exists('render'), 'submenu' => array(), 'objects' => null);
-           $tmpmenu[$path]['zoneclass'] = null;
-           if($module->method_exists('getObjects')) $tmpmenu[$path]['objects']=$module->getObjects();
-           if($module->method_exists('info')) {
-             $info=$module->info();
-             if(isset($info['zoneclass'])) $tmpmenu[$path]['zoneclass']=$info['zoneclass'];
-           }
+     foreach($webmodules as $module) {
+       $path = $module->location;
+       $moduleclass = $module->class;
+       $item = $moduleclass::getMenu();
+       $mp = substr_count($path, '/');
+       if($mp>$maxpath) $maxpath=$mp;
+       if($item) {
+         $tmpmenu[$path]=(object) array('data' => $item, 'islink' => is_subclass_of($moduleclass, 'core\ViewModule'), 'submenu' => array(), 'objects' => null);
+         $tmpmenu[$path]->zoneclass = null;
+         if(method_exists($moduleclass, 'getZoneInfo')) {
+           $zoneInfo = $moduleclass::getZoneInfo();
+           $tmpmenu[$path]->objects=$zoneInfo->getObjects();
+           $tmpmenu[$path]->zoneclass=$zoneInfo->zoneClass;
          }
        }
      }
@@ -83,8 +65,8 @@ class Module {
              $loc=explode('/',$location);
              array_pop($loc);
              $loc=implode('/',$loc);
-             if(isset($tmpmenu[$loc])&&isset($tmpmenu[$loc]['submenu'])) {
-               $submenu = &$tmpmenu[$loc]['submenu'];
+             if(isset($tmpmenu[$loc])&&isset($tmpmenu[$loc]->submenu)) {
+               $submenu = &$tmpmenu[$loc]->submenu;
              } else {
                $submenu = false;
              }
@@ -92,12 +74,12 @@ class Module {
              $submenu = &$menu;
            }
            if(is_array($submenu)) {
-             if((!$item['islink'])||checkScope($location)) {
-               $entry=&self::addMenu($submenu,$location, isset($item['data'][2])?$item['data'][2]:sprintf($base,mb_strtoupper(mb_substr($item['data'][0],0,3)),'100%'), $item['data'][0], $tmpmenu[$location]['submenu']);
-               if($item['objects']&&$item['zoneclass']) {
-                 $entry['zoneclass'] = $item['zoneclass'];
-                 foreach($item['objects'] as $object) {
-                   $objentry=&self::addMenu($entry['value'],$location.'#'.$object['id'], sprintf($base,mb_strtoupper(mb_substr($object['text'],0,3)),'100%'), $object['text']);
+             if((!$item->islink)||self::checkScope($location)) {
+               $entry=&self::addMenu($submenu, $location, isset($item->data->icon)?$item->data->icon:sprintf($base, mb_strtoupper(mb_substr($item->data->name,0,3)),'100%'), $item->data->name, $tmpmenu[$location]->submenu);
+               if($item->objects&&$item->zoneclass) {
+                 $entry->zoneclass = $item->zoneclass;
+                 foreach($item->objects as $object) {
+                   $objentry=&self::addMenu($entry->value, $location.'#'.$object->id, sprintf($base,mb_strtoupper(mb_substr($object->text,0,3)),'100%'), $object->text);
                  }
                }
              }
@@ -108,149 +90,148 @@ class Module {
      return $menu;
   }
 
-  public function json() {
-    global $permissions;
-    $zonesmodule=getModuleByNameSpace('core/seczones');
+  public function json(string $request, \stdClass $request_data) {
+    $zonesmodule=getModuleByClass('core\SecZones');
     if($zonesmodule) $zonesmodule->getCurrentSeczones();
-    $result = array();
-    switch($_GET['json']) {
+    $result = new \stdClass();
+    switch($request) {
       case "scopes": {
         $scopes = self::getScopes();
-        $result['scopes']=$scopes;
+        $result = self::returnResult($scopes);
       } break;
       case "role-get": {
-        $role = getRole($_GET['role']);
-        if(!isset($role['id'])) {
-          $role['id']=$_GET['role'];
-          $role['title']='';
+        $role = self::getRole($request_data->role);
+        if(!isset($role->id)) {
+          $role->id=$request_data->role;
+          $role->title = '';
         }
-        if($zonesmodule&&empty($permissions['zones'])) {
-          $result['zones']=array();
+        if($zonesmodule&&!self::checkZones()) {
+          $role->zones = array();
           $classes = $zonesmodule->getSeczoneClasses();
-          $zones=$zonesmodule->getObjectSeczones('security_role', $role['id']);
+          $zones=$zonesmodule->getObjectSeczones('security_role', $role->id);
           foreach($zones as $zone) {
-            $zoneinfo=&$result['zones'][];
+            $zoneinfo=&$role->zones[];
             $zoneinfo=$zonesmodule->getSeczone($zone);
-            $zoneinfo['classes'] = array();
+            $zoneinfo->classes = array();
             foreach($classes as $zoneclass) {
-              $zoneinfo['classes'][$zoneclass['class']]=array();
-              $objects = $zonesmodule->getSeczoneObjects($zone, $zoneclass['class']);
+              $zoneinfo->classes[$zoneclass->class] = array();
+              $objects = $zonesmodule->getSeczoneObjects($zone, $zoneclass->class);
               foreach($objects as $object_id => $object_name) {
-                $zoneinfo['classes'][$zoneclass['class']][] = array('id' => $object_id, 'text' => $object_name);
+                $zoneinfo->classes[$zoneclass->class][] = (object) array('id' => $object_id, 'text' => $object_name);
               }
             }
           }
         }
-        $result['readonly']=!checkEffectivePriv('security_role', $role['id'], 'security_writer');
-        if(checkEffectivePriv('security_role', $role['id'], 'security_reader')) $result['role']=$role;
+        $role->readonly = !self::checkEffectivePriv('security_role', $role->id, 'security_writer');
+        if(self::checkEffectivePriv('security_role', $role->id, 'security_reader')) $result = self::returnResult($role);
       } break;
       case "role-set": {
-        if(isset($_POST['id'])&&checkEffectivePriv('security_role', $_POST['id'], 'security_writer')) {
-          $reader = new \Piwik\Ini\ExtenReader();
-          $data = $reader->readFile('/etc/asterisk/manager.conf');
-          $comments = $reader->readComments('/etc/asterisk/manager.conf');
-          $writer = new \Piwik\Ini\ExtenWriter();
-          $roles=getRoles();
-          $perm=getPermissions($_SESSION['login']);
-          $rights=expandPrivs($_POST['privs']);
-          if(isset($_POST['orig_id'])&&($_POST['orig_id']!='')&&($_POST['orig_id']!=$_POST['id'])) { //rename
-            if($perm['role']==$_POST['orig_id']) {
-              $result['id']=';self';
+        if(isset($request_data->id)&&self::checkEffectivePriv('security_role', $request_data->id, 'security_writer')) {
+          $ini = new \INIProcessor('/etc/asterisk/manager.conf');
+          $roles=self::getRoles();
+          $perm=self::getPermissions($_SESSION['login']);
+          if($request_data->privs === 'false') $request_data->privs = array();
+          $rights=self::expandPrivs($request_data->privs);
+          if(isset($request_data->orig_id)&&($request_data->orig_id!='')&&($request_data->orig_id!=$request_data->id)) { //rename
+            if($perm->role == $request_data->orig_id) {
+              $result = self::returnError('danger', 'Невозможно переименовать свою роль безопасности');
               break;
             }
-            if(isset($roles[$_POST['id']])) {
-              $result['id']=';exists';
+            if(isset($roles[$request_data->id])) {
+              $result = self::returnError('danger', 'Роль с таким идентификатором уже существует');
               break;
             }
-            if($zonesmodule&&empty($permissions['zones'])) {
-              foreach($zonesmodule->getObjectSeczones('security_role', $_POST['orig_id']) as $zone) {
-                if(($zone==$_POST['orig_id'].'_write')||($zone==$_POST['orig_id'].'_read')) {
+            if($zonesmodule&&!self::checkZones()) {
+              foreach($zonesmodule->getObjectSeczones('security_role', $request_data->orig_id) as $zone) {
+                if(($zone==$request_data->orig_id.'_write')||($zone==$request_data->orig_id.'_read')) {
                   $zonesmodule->removeSeczone($zone);
                 } else {
-                  $zonesmodule->removeSeczoneObject($zone, 'security_role', $_POST['orig_id']);
+                  $zonesmodule->removeSeczoneObject($zone, 'security_role', $request_data->orig_id);
                 }
               }
             }
-            $role_cnt=getDB('role_persist', 'count');
+            $role_cnt=self::getDB('role_persist', 'count');
             for($i=1; $i<=$role_cnt; $i++) {
-              $role_id=getDB('role_persist', 'role_'.$i.'/id');
+              $role_id=self::getDB('role_persist', 'role_'.$i.'/id');
               if($role_id==$_POST['orig_id']) {
-                setDB('role_persist', 'role_'.$i.'/id', $_POST['id']);
+                self::setDB('role_persist', 'role_'.$i.'/id', $_POST['id']);
                 break;
               }
             }
-            foreach($data as $key => $entry) {
-              if(isset($entry[';secret'])&&isset($entry[';role'])) {
-                if($entry[';role']==$_POST['orig_id']) {
-                  self::setSectionValue($data, $key, ';role', $_POST['id']);
+            foreach($ini as $key => $entry) {
+              if(isset($entry->secret)&&isset($entry->role)) {
+                if($entry->role==$request_data->orig_id) {
+                  $entry->role = $request_data->id;
                   if($rights) {
-                    self::setSectionValue($data, $key, ';read', implode(',',$rights['read']));
-                    self::setSectionValue($data, $key, ';write', implode(',',$rights['write']));
+                    $entry->read = implode(',',$rights->read);
+                    $entry->write = implode(',',$rights->write);
                   }
                 }
               }
             }
           }
-          if($perm['role']==$_POST['id']) {
-            $result['id']=';self';
+          if($perm->role == $request_data->id) {
+            $result = self::returnError('danger', 'Невозможно изменить свой профиль безопасности');
             break;
           }
-          if((!isset($_POST['orig_id']))||$_POST['orig_id']=='') { //new
-            if(isset($roles[$_POST['id']])) {
-              $result['id']=';exists';
+          if((!isset($request_data->orig_id))||$request_data->orig_id=='') { //new
+            if(isset($roles[$request_data->id])) {
+              $result = self::returnError('danger', 'Профиль безопасности с таким тидентификатором уже существует');
               break;
             } else {
-              $role_cnt=getDB('role_persist', 'count');
+              $role_cnt=self::getDB('role_persist', 'count');
               $role_cnt++;
-              setDB('role_persist', 'role_'.$role_cnt.'/id',$_POST['id']);
-              setDB('role_persist', 'count', $role_cnt);
-              if($zonesmodule&&!empty($permissions['zones'])) {
-                $eprivs = $zonesmodule->getCurrentPrivs('security_role', $_POST['id']);
+              self::setDB('role_persist', 'role_'.$role_cnt.'/id',$request_data->id);
+              self::setDB('role_persist', 'count', $role_cnt);
+              if($zonesmodule&&self::checkZones()) {
+                $eprivs = $zonesmodule->getCurrentPrivs('security_role', $request_data->id);
                 $zone = isset($eprivs['security_writer'])?$eprivs['security_writer']:false;
                 if(!$zone) $zone = isset($eprivs['security_reader'])?$eprivs['security_reader']:false;
                 if($zone) {
-                  $zonesmodule->addSeczoneObject($zone, 'security_role', $_POST['id']);
+                  $zonesmodule->addSeczoneObject($zone, 'security_role', $request_data->id);
                 } else {
-                  $result['id']=';deny';
+                  $result = self::returnError('danger', 'Отказано в доступе');
                   break;
                 }
               }
             }
           } else {
-            foreach($data as $key => $entry) {
-              if(isset($entry[';secret'])&&isset($entry[';role'])) {
-                if($entry[';role']==$_POST['id']) {
+            foreach($ini as $key => $entry) {
+              if(isset($entry->secret)&&isset($entry->role)) {
+                if($entry->role==$request_data->id) {
                   if($rights) {
-                    self::setSectionValue($data, $key, ';read', implode(',',$rights['read']));
-                    self::setSectionValue($data, $key, ';write', implode(',',$rights['write']));
+                    $entry->read = implode(',',$rights->read);
+                    $entry->write = implode(',',$rights->write);
                   }
                 }
               }
             }
           }
-          if($zonesmodule&&empty($permissions['zones'])) {
-            $zones = $zonesmodule->getObjectSeczones('security_role', $_POST['id']);
+          if($zonesmodule&&!self::checkZones()) {
+            $zones = $zonesmodule->getObjectSeczones('security_role', $request_data->id);
             foreach($zones as $zone) {
               $zonesmodule->removeSeczone($zone);
             }
-            if($_POST['advancedrights']=='true') {
+            if($request_data->advancedrights=='true') {
               $zones = array();
-              if(isset($_POST['zones'])) $zones = $_POST['zones'];
+              if(is_array($request_data->zones)) $zones = $request_data->zones;
               $has_ro=false;
               $has_rw=false;
               foreach($zones as $key => $zone) {
-                if($zone['id']==';rw') {
-                  $zones[$key]['id']=$_POST['id'].'_write';
-                  $zones[$key]['privs']=array("system_info", "system_control", "settings_reader", "settings_writer", "dialplan_reader", "dialplan_writer", "invoke_commands", "realtime", "security_reader", "security_writer", "dialing", "message", "cdr", "debug", "agent");
+                if($zone->id==';rw') {
+                  $zones[$key]->id=$request_data->id.'_write';
+                  $zones[$key]->title=$zones[$key]->title.' '.$request_data->title;
+                  $zones[$key]->privs=array("system_info", "system_control", "settings_reader", "settings_writer", "dialplan_reader", "dialplan_writer", "invoke_commands", "realtime", "security_reader", "security_writer", "dialing", "message", "cdr", "debug", "agent");
                   $has_rw=true;
-                } elseif($zone['id']==';ro') {
-                  $zones[$key]['id']=$_POST['id'].'_read';
-                  $zones[$key]['privs']=array("system_info", "settings_reader", "dialplan_reader", "realtime", "security_reader", "cdr", "agent");
+                } elseif($zone->id==';ro') {
+                  $zones[$key]->id=$request_data->id.'_read';
+                  $zones[$key]->title=$zones[$key]->title.' '.$request_data->title;
+                  $zones[$key]->privs=array("system_info", "settings_reader", "dialplan_reader", "realtime", "security_reader", "cdr", "agent");
                   $has_ro=true;
                 } else {
                   $writeexists = false;
                   $readexists = false;
-                  foreach($zone['privs'] as $priv) {
+                  foreach($zone->privs as $priv) {
                     if(strpos($priv,'_reader')!==false) {
                       $readexists = true;
                     }
@@ -263,16 +244,16 @@ class Module {
                 }
               }
               if(!$has_rw) {
-                $zones[]=array('id' => $_POST['id'].'_write',
-                               'title' => 'Read Write for '.$_POST['title'],
+                $zones[]=(object) array('id' => $request_data->id.'_write',
+                               'title' => 'Чтение и запись для '.$request_data->title,
                                'privs' => array("system_info", "system_control", "settings_reader", "settings_writer", "dialplan_reader", "dialplan_writer", "invoke_commands", "realtime", "security_reader", "security_writer", "dialing", "message", "cdr", "debug", "agent"),
                                'classes' => array()
                               );
                 $has_rw=true;
               }
               if(!$has_ro) {
-                $zones[]=array('id' => $_POST['id'].'_read',
-                               'title' => 'Read only for '.$_POST['title'],
+                $zones[]=(object) array('id' => $request_data->id.'_read',
+                               'title' => 'Только чтение для '.$request_data->title,
                                'privs' => array("system_info", "settings_reader", "dialplan_reader", "invoke_commands", "realtime", "security_reader", "cdr", "agent"),
                                'classes' => array()
                               );
@@ -281,101 +262,102 @@ class Module {
               //create zones
               $classes = $zonesmodule->getSeczoneClasses();
               foreach($zones as $key => $zone) {
-                $newzone=$zonesmodule->setSeczone(null, $zone['id'], $zone['title'], $zone['privs']);
-                $zonesmodule->addSeczoneObject($zone['id'], 'security_role', $_POST['id']);
+                $newzone=$zonesmodule->setSeczone(null, $zone->id, $zone->title, $zone->privs);
+                $zonesmodule->addSeczoneObject($zone->id, 'security_role', $request_data->id);
                 foreach($classes as $zoneclass) {
-                  if(isset($zone['classes'][$zoneclass['class']])&&($zoneclass['class']!='security_role')) {
-                    foreach($zone['classes'][$zoneclass['class']] as $object) {
-                      $zonesmodule->addSeczoneObject($zone['id'], $zoneclass['class'], $object['id']);
+                  $classname = $zoneclass->class;
+                  if(isset($zone->classes->$classname)&&is_array($zone->classes->$classname)&&($zoneclass->class!='security_role')) {
+                    foreach($zone->classes->$classname as $object) {
+                      $zonesmodule->addSeczoneObject($zone->id, $zoneclass->class, $object->id);
                     }
                   }
                 }
               }
             }
           }
-          $role_cnt=getDB('role_persist', 'count');
+          $role_cnt=self::getDB('role_persist', 'count');
           for($i=1; $i<=$role_cnt; $i++) {
-            $role_id=getDB('role_persist', 'role_'.$i.'/id');
-            if($role_id==$_POST['id']) {
-              setDB('role_persist', 'role_'.$i.'/title', $_POST['title']);
-              deltreeDB('role_persist/role_'.$i.'/scope');
-              deltreeDB('role_persist/role_'.$i.'/privs');
-              setDB('role_persist', 'role_'.$i.'/privs/count', count($_POST['privs']));
-              foreach($_POST['privs'] as $k => $priv) {
-                setDB('role_persist', 'role_'.$i.'/privs/priv_'.($k+1), $priv);
+            $role_id=self::getDB('role_persist', 'role_'.$i.'/id');
+            if($role_id==$request_data->id) {
+              self::setDB('role_persist', 'role_'.$i.'/title', $request_data->title);
+              self::deltreeDB('role_persist/role_'.$i.'/scope');
+              self::deltreeDB('role_persist/role_'.$i.'/privs');
+              if($request_data->privs === 'false') $request_data->privs = array();
+              self::setDB('role_persist', 'role_'.$i.'/privs/count', count($request_data->privs));
+              foreach($request_data->privs as $k => $priv) {
+                self::setDB('role_persist', 'role_'.$i.'/privs/priv_'.($k+1), $priv);
               }
-              setDB('role_persist', 'role_'.$i.'/scope/count', count($_POST['scope']));
-              foreach($_POST['scope'] as $k => $scope) {
-                setDB('role_persist', 'role_'.$i.'/scope/scope_'.($k+1), $scope);
+              if($request_data->scope === 'false') $request_data->scope = array();
+              self::setDB('role_persist', 'role_'.$i.'/scope/count', count($request_data->scope));
+              foreach($request_data->scope as $k => $scope) {
+                self::setDB('role_persist', 'role_'.$i.'/scope/scope_'.($k+1), $scope);
               }
               break;
             }
           }
-          $writer->comments=$comments;
-          file_put_contents('/etc/asterisk/manager.conf', $writer->writeToString($data));
-          $result['id']=$_POST['id'];
+          $ini->save();
+          $result = self::returnSuccess();
           self::reloadConfig();
         } else {
-          $result['id']=';deny';
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
       case "role-remove": {
-        if(isset($_GET['id'])&&checkEffectivePriv('security_role', $_GET['id'], 'security_writer')) {
-          $result['id']='';
-          $reader = new \Piwik\Ini\ExtenReader();
-          $data = $reader->readFile('/etc/asterisk/manager.conf');
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
-          if(getRole($_SESSION['login'])==$_GET['id']) {
-            $result['id']=';self';
+        if(isset($request_data->id)&&self::checkEffectivePriv('security_role', $request_data->id, 'security_writer')) {
+          $ini = new \INIProcessor('/etc/asterisk/manager.conf');
+          $zonesmodule=getModuleByClass('core\SecZones');
+          if(self::getRole($_SESSION['login'])==$request_data->id) {
+            $result = self::returnError('danger', 'Невозможно удалить свой профиль безопансости');
           } else {
             $canremove=true;
-            foreach($data as $key => $entry) {
-              if(isset($entry[';secret'])&&isset($entry[';role'])) {
-                if($entry[';role']==$_GET['id']) {
+            foreach($ini as $key => $entry) {
+              if(isset($entry->secret)&&isset($entry->role)) {
+                if($entry->role==$request_data->id) {
                   $canremove=false;
                 }
               }
             }
             if($canremove) {
               if($zonesmodule) {
-                foreach($zonesmodule->getObjectSeczones('security_role', $_GET['id']) as $zone) {
-                  if(($zone==$_GET['id'].'_write')||($zone==$_GET['id'].'_read')) {
+                foreach($zonesmodule->getObjectSeczones('security_role', $request_data->id) as $zone) {
+                  if(($zone==$request_data->id.'_write')||($zone==$request_data->id.'_read')) {
                     $zonesmodule->removeSeczone($zone);
                   } else {
-                    $zonesmodule->removeSeczoneObject($zone, 'security_role', $_GET['id']);
+                    $zonesmodule->removeSeczoneObject($zone, 'security_role', $request_data->id);
                   }
                 }
               }
-              $role_cnt=getDB('role_persist', 'count');
+              $role_cnt=self::getDB('role_persist', 'count');
               for($i=1; $i<=$role_cnt; $i++) {
-                $role_id=getDB('role_persist', 'role_'.$i.'/id');
-                if($role_id==$_GET['id']) {
-                  deltreeDB('role_persist/role_'.$i);
+                $role_id=self::getDB('role_persist', 'role_'.$i.'/id');
+                if($role_id==$request_data->id) {
+                  self::deltreeDB('role_persist/role_'.$i);
                   for($j=$i+1; $j<=$role_cnt; $j++) {
-                    setDB('role_persist', 'role_'.($j-1).'/id', getDB('role_persist', 'role_'.$j.'/id'));
-                    setDB('role_persist', 'role_'.($j-1).'/title', getDB('role_persist', 'role_'.$j.'/title'));
-                    $privs_count=getDB('role_persist', 'role_'.$j.'/privs/count');
-                    setDB('role_persist', 'role_'.($j-1).'/privs/count', $privs_count);
+                    self::setDB('role_persist', 'role_'.($j-1).'/id', self::getDB('role_persist', 'role_'.$j.'/id'));
+                    self::setDB('role_persist', 'role_'.($j-1).'/title', self::getDB('role_persist', 'role_'.$j.'/title'));
+                    $privs_count=self::getDB('role_persist', 'role_'.$j.'/privs/count');
+                    self::setDB('role_persist', 'role_'.($j-1).'/privs/count', $privs_count);
                     for($k=1; $k<=$privs_count; $k++) {
-                      setDB('role_persist', 'role_'.($j-1).'/privs/priv_'.$k, getDB('role_persist', 'role_'.$j.'/privs/priv_'.$k));
+                      self::setDB('role_persist', 'role_'.($j-1).'/privs/priv_'.$k, self::getDB('role_persist', 'role_'.$j.'/privs/priv_'.$k));
                     }
-                    $scope_count=getDB('role_persist', 'role_'.$j.'/scope/count');
-                    setDB('role_persist', 'role_'.($j-1).'/scope/count', $scope_count);
+                    $scope_count=self::getDB('role_persist', 'role_'.$j.'/scope/count');
+                    self::setDB('role_persist', 'role_'.($j-1).'/scope/count', $scope_count);
                     for($k=1; $k<=$scope_count; $k++) {
-                      setDB('role_persist', 'role_'.($j-1).'/scope/scope_'.$k, getDB('role_persist', 'role_'.$j.'/scope/scope_'.$k));
+                      self::setDB('role_persist', 'role_'.($j-1).'/scope/scope_'.$k, self::getDB('role_persist', 'role_'.$j.'/scope/scope_'.$k));
                     }
                   }
-                  deltreeDB('role_persist/role_'.$role_cnt);
-                  setDB('role_persist', 'count', $role_cnt-1);
+                  self::deltreeDB('role_persist/role_'.$role_cnt);
+                  self::setDB('role_persist', 'count', $role_cnt-1);
                   break;
                 }
               }
+              $result = self::returnSuccess();
             } else {
-              $result['id']=';assigned';
+              $result = self::returnError('danger', 'Невозможно удалить назначенную роль безопасности');
             }
           }
         } else {
-          $result['id']=';deny';
+          $result = self::returnError('danger', 'Отзазано в доступе');
         }
       } break;
     }
@@ -383,8 +365,6 @@ class Module {
   }
 
   public function scripts() {
-    global $internal_priveleges;;
-    global $permissions;
     global $location;
     ?>
     <script>
@@ -398,33 +378,33 @@ class Module {
       var adv_change = null;
       var rw_change = null;
       function updateRoles() {
-        $.getJSON('/<?=$location?>',{json: 'roles'}).done(function(data) {
+        sendRequest('roles').success(function(data) {
           var hasactive=false;
           var items=[];
-          if(data.roles.length) {
-            for(var i = 0; i < data.roles.length; i++) {
-              if(data.roles[i].id==role_id) hasactive=true;
-              if(data.roles[i].title=='') {
-                switch(data.roles[i].id) {
-                  case 'full_control': data.roles[i].title='Полный доступ'; break;
-                  case 'admin': data.roles[i].title='Администратор'; break;
-                  case 'technician': data.roles[i].title='Проектировщик'; break;
-                  case 'operator': data.roles[i].title='Оператор'; break;
-                  case 'agent': data.roles[i].title='Агент'; break;
-                  case 'manager': data.roles[i].title='Руководитель'; break;
+          if(data.length) {
+            for(var i = 0; i < data.length; i++) {
+              if(data[i].id==role_id) hasactive=true;
+              if(data[i].title=='') {
+                switch(data[i].id) {
+                  case 'full_control': data[i].title='Полный доступ'; break;
+                  case 'admin': data[i].title='Администратор'; break;
+                  case 'technician': data[i].title='Проектировщик'; break;
+                  case 'operator': data[i].title='Оператор'; break;
+                  case 'agent': data[i].title='Агент'; break;
+                  case 'manager': data[i].title='Руководитель'; break;
                 }
               }
-              items.push({id: data.roles[i].id, title: data.roles[i].title, active: data.roles[i].id==role_id});
+              items.push({id: data[i].id, title: data[i].title, active: data[i].id==role_id});
             }
           };
           rightsidebar_set('#sidebarRightCollapse', items);
           if(!hasactive) {
             card.hide();
-            window.history.pushState(role_id, $('title').html(), '/<?=$location?>');
+            window.history.pushState(role_id, $('title').html(), '/'+urilocation);
             role_id='';
             rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
             sidebar_apply(null);
-            if(data.roles.length>0) loadRole(data.roles[0].id);
+            if(data.length>0) loadRole(data[0].id);
           } else {
             loadRole(role_id);
           }
@@ -432,34 +412,33 @@ class Module {
       }
 
       function updateScopes() {
-        $.getJSON('/<?=$location?>',{json: 'scopes'}).done(function(data) {
+        sendRequest('scopes').success(function(data) {
           var hasactive=false;
-          card.setValue({scope: {value: data.scopes, clean: true}});
-          updateRoles();
+          card.setValue({scope: {value: data, clean: true}});
         });
       }
 
       function loadRole(role) {
-        $.getJSON('/<?=$location?>',{json: 'role-get', role: role}).done(function(data) {
+        sendRequest('role-get', {role: role}).success(function(data) {
           rightsidebar_activate('#sidebarRightCollapse', role);
           rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
-          role_id=data.role.id;
-          switch(data.role.id) {
-            case 'full_control': data.role.title='Полный доступ'; break;
-            case 'admin': data.role.title='Администратор'; break;
-            case 'technician': data.role.title='Проектировщик'; break;
-            case 'operator': data.role.title='Оператор'; break;
-            case 'agent': data.role.title='Агент'; break;
-            case 'manager': data.role.title='Руководитель'; break;
+          role_id=data.id;
+          switch(data.id) {
+            case 'full_control': data.title='Полный доступ'; break;
+            case 'admin': data.title='Администратор'; break;
+            case 'technician': data.title='Проектировщик'; break;
+            case 'operator': data.title='Оператор'; break;
+            case 'agent': data.title='Агент'; break;
+            case 'manager': data.title='Руководитель'; break;
           }
-          data.role.name=data.role.id;
-          data.role.desc=data.role.title;
-          data.role.privs={uncheck: true, value: data.role.privs};
-          data.role.scope={uncheck: true, value: data.role.scope};
+          data.name=data.id;
+          data.desc=data.title;
+          data.privs={uncheck: true, value: data.privs};
+          data.scope={uncheck: true, value: data.scope};
           zones=data.zones;
 
           var scopecount=0;
-          if(data.role.scope.value) scopecount=data.role.scope.value.length;
+          if(data.scope.value) scopecount=data.scope.value.length;
           if(scopecount>0) {
             var items = scope.tree.getChildren(scope.tree);
             for(var i=0; i<items.length; i++) {
@@ -469,7 +448,7 @@ class Module {
                   if(typeof data.zones[j].classes[entry.zoneclass] != 'undefined') {
                     for(var k=0; k<data.zones[j].classes[entry.zoneclass].length; k++) {
                       if(typeof scope.tree.getDataById(entry.id+'#'+data.zones[j].classes[entry.zoneclass][k].id) != 'undefined') {
-                        data.role.scope.value.push(entry.id+'#'+data.zones[j].classes[entry.zoneclass][k].id);
+                        data.scope.value.push(entry.id+'#'+data.zones[j].classes[entry.zoneclass][k].id);
                       }
                     }
                   }
@@ -477,9 +456,9 @@ class Module {
               }
             }
           }
-          data.role.advancedrights=(data.zones.length>0);
+          data.advancedrights=(data.zones.length>0);
           scope.onChange = null;
-          card.setValue(data.role);
+          card.setValue(data);
           scope.onChange = scopeChange;
           modeChange(adv_change);
           window.history.pushState(role_id, $('title').html(), '/<?=$location?>?id='+role_id);
@@ -538,21 +517,12 @@ class Module {
         showdialog('Удаление профиля безопасности','Вы уверены что действительно хотите удалить профиль безопасности системы?',"error",['Yes','No'],function(e) {
           if(e=='Yes') {
             var data = {};
-            data.json = 'role-remove';
             data.id = role_id;
-            $.getJSON('/<?=$location?>', data).done(function(data) {
-              if(data.id[0]==';') {
-                switch(data.id) {
-                  case ";deny": showalert('danger','Доступ запрещён'); break;
-                  case ";noexists": showalert('danger','Профиля безопасности с таким идентификатором не существует'); break;
-                  case ";assigned": showalert('danger','Нельзя удалить профиль безопасности назначеный пользователю системы'); break;
-                }
-              } else {
-                showalert('success','Профиль безопасности системы успешно удален');
-                role_id='';
-                updateRoles();
-              }
+            sendRequest('role-remove', data).success(function() {
+              showalert('success','Профиль безопасности системы успешно удален');
               role_id='';
+              updateRoles();
+              return false;
             });
           }
         });
@@ -574,18 +544,11 @@ class Module {
           if(data.scope[i].indexOf('#')==-1) scope_real.push(data.scope[i]);
         }
         data.scope=scope_real;
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=role-set', dataType: 'json', data: data}).done(function(data) {
-          if(data.id[0]==';') {
-            switch(data.id) {
-              case ";deny": showalert('danger','Доступ запрещён'); break;
-              case ";exists": showalert('danger','Профиль безопасности с таким идентификатором уже существует'); break;
-              case ";self": showalert('danger','Невозможно изменить профиль безопасности текущего пользователя'); break;
-            }
-          } else {
-            showalert('success','Профиль безопасности успешно изменен');
-            role_id=data.id;
-            updateRoles();
-          }
+        sendRequest('role-set', data).success(function() {
+          showalert('success','Профиль безопасности успешно изменен');
+          role_id=data.id;
+          updateRoles();
+          return false;
         });
       }
 
@@ -821,7 +784,7 @@ class Module {
       }
 
 <?php
-  if(checkPriv('security_writer')) {
+  if(self::checkPriv('security_writer')) {
 ?>
 
       function sbadd(e) {
@@ -879,7 +842,7 @@ class Module {
         security_cont = new widgets.columns(subcard,2);
         obj = new widgets.list(security_cont, {id: 'privs', checkbox: true}, "Набор привилегий безопасности", "Задаёт набор привилегий доступных пользователю");
 <?php
-            $privs = array_keys($internal_priveleges);
+            $privs = array_keys(self::$internal_priveleges);
             foreach($privs as $info) {
               switch($info) {
                 case "system_info": {
@@ -933,7 +896,7 @@ class Module {
               }
               printf('obj.setValue([{id: "%s", text: "%s"}]);', $info, $name);
             }
-  if(!checkPriv('security_writer')) {
+  if(!self::checkPriv('security_writer')) {
 ?>
        card.disable();
 <?php
@@ -941,6 +904,7 @@ class Module {
 ?>
         card.hide();
         updateScopes();
+        updateRoles();
       });
     </script>
     <?php

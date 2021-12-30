@@ -1,51 +1,52 @@
 <?php
 
-namespace core\views\cdr\generic;
+namespace core;
 
-class Module {
+class GenericCDR extends ViewModule {
 
   private static $cdrmodules = null;
   private static $cdrprocessor = null;
 
   protected static function init() {
     if(self::$cdrmodules==null)
-       self::$cdrmodules=getModulesByNameSpace('cdr/engine');
+       self::$cdrmodules=getModulesByClass('core\CdrEngine');
     if(self::$cdrprocessor==null)
-       self::$cdrprocessor=getModuleByNameSpace('cdr/processor');
+       self::$cdrprocessor=getModuleByClass('core\CdrProcessor');
   }
 
-  public function register() {
-    $result = array("path" => 'cdr/generic', "menu" => array("Основной журнал", 0, "oi oi-spreadsheet"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'cdr/generic';
   }
 
-  public function check($write = false) {
-    global $modules;
+  public static function getMenu() {
+    return (object) array('name' => 'Основной журнал', 'prio' => 0, 'icon' => 'oi oi-spreadsheet');
+  }
+
+  public static function check($write = false) {
     $result = true;
-    $result &= checkPriv('cdr');
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('cdr');
     return $result;
   }
 
-  public function json() {
+  public function json(string $request, \stdClass $request_data) {
     self::init();
     $result = array();
-    switch($_GET['json']) {
+    switch($request) {
       case "cdr": {
          $cdr = array();
-         if(isset($_GET['engine'])&&isset($_GET['from'])&&isset($_GET['to'])) {
-           $from = new \DateTime($_GET['from']);
-           $to = new \DateTime($_GET['to']);
+         if(isset($request_data->engine)&&isset($request_data->from)&&isset($request_data->to)) {
+           $from = new \DateTime($request_data->from);
+           $to = new \DateTime($request_data->to);
            $from->setTime(0,0,0);
            $to->setTime(23,59,59);
            foreach(self::$cdrmodules as $module) {
              $info=$module->info();
-             if(($info['name']==$_GET['engine'])||($_GET['engine']=='all')) {
+             if(($info->name == $request_data->engine)||($request_data->engine == 'all')) {
                $cdr = array_merge($cdr, $module->cdr($from, $to));
              }
            }
          }
-         $result['cdr']=self::$cdrprocessor->process($cdr);
+         $result = self::returnResult(self::$cdrprocessor->process($cdr));
       } break;
     }
     return $result;
@@ -69,7 +70,7 @@ class Module {
 <?php
       foreach(self::$cdrmodules as $module) {
         $info=$module->info();
-        printf("engines.push({id: '%s', text: '%s'});\n",$info['name'],$info['title']);
+        printf("engines.push({id: '%s', text: '%s'});\n", $info->name, $info->title);
       }
       $extrastates=self::$cdrprocessor->extrastates();
       foreach($extrastates as $status => $desc) {
@@ -134,22 +135,24 @@ class Module {
 
       function loadCDR() {
         var data=card.getValue();
-        $.getJSON('/<?=$location?>',{json: 'cdr', engine: data.engine, from: data.period.from, to: data.period.for}).done(function(data) {
-          var new_cdr=processLevel(data.cdr);
+        sendRequest('cdr', {engine: data.engine, from: data.period.from, to: data.period.for}).success(function(data) {
+          var new_cdr=processLevel(data);
           card.setValue({cdr: {value: new_cdr, clean: true}});
+          return false;
         });
         return true;
       }
 
       function requestFile() {
         var data=card.getValue();
-        $.getJSON('/<?=$location?>',{json: 'file', engine: data.engine, from: data.period.from, to: data.period.for}).done(function(data) {
+        sendRequest('file', {engine: data.engine, from: data.period.from, to: data.period.for}).success(function(data) {
           if(typeof data.cdr != 'undefined') {
             var blob = new Blob([data.cdr], {type: "application/vnd.oasis.opendocument.spreadsheet"});
             saveAs(blob, "report-"+data.period.from+".ods");
           } else {
             showalert('danger','Не удалось загрузить отчет');
           }
+          return false;
         });
       }
 

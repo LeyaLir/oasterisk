@@ -3,7 +3,7 @@
     color: rgba(255, 255, 255, .75);
 }
 .navbar-dark .navbar-nav .nav-link:focus, .navbar-dark .navbar-nav .nav-link:hover {
-    color: rgba(255, 255, 255, 1);
+    color: var(--table-dark-hover);
 }
 
 .sidebar {
@@ -14,8 +14,8 @@
     min-width: 250px;
     max-width: 250px;
     transition: all 0.3s;
-//    margin-right: 1.25rem;
-    box-shadow: 0px 0px .75rem silver;
+    box-shadow: 0px 0px .75rem var(--shadow-dark);
+    background-color: var(--table-light-head);
 }
 
 .sidebar-right {
@@ -27,8 +27,8 @@
     min-width: 250px;
     max-width: 250px;
     transition: all 0.3s;
-//    margin-right: 1.25rem;
-    box-shadow: 0px 0px .75rem silver;
+    box-shadow: 0px 0px .75rem var(--shadow-dark);
+    background-color: var(--table-light-head);
 }
 
 .sidebar-right.disabled {
@@ -38,7 +38,7 @@
 .sidebar > .container {
     width: 100%;
     height: 100%;
-    max-width; auto;
+    max-width: auto;
     padding: 0;
     position: relative;
     overflow: hidden;
@@ -49,18 +49,18 @@
 .sidebar ul li a {
     display: block;
     padding: .5rem 1rem .55rem 0.5rem;
-    color: rgba(33, 33, 33, .75);
+    color: var(--dark-text);
     text-decoration: none;
     cursor: pointer;
 }
 .sidebar ul li a:hover {
-    color: rgba(255, 255, 255, 1);
-    background: rgba(0, 0, 0, .3);
+    color: var(--white);
+    background: var(--shadow-dark-focus);
 }
 
 .sidebar ul li.active > a {
-    color: rgba(255, 255, 255, 1);
-    background: rgba(0, 0, 0, .25);
+    color: var(--white);
+    background: var(--shadow-dark-focus);
 }
 
 .sidebar ul ul li {
@@ -68,11 +68,11 @@
 }
 
 .sidebar ul ul li a {
-    color: rgba(255, 255, 255, 1);
+    color: var(--dark-text);
 }
 
 .sidebar ul ul a {
-    background: rgba(0, 0, 0, .20);
+    background: var(--shadow-dark);
 }
 
 .sidebar ul li a i.oi, .navbar ul li a i.oi {
@@ -106,8 +106,8 @@
 }
 
 .sidebar [aria-expanded="true"] {
-    color: rgba(255, 255, 255, 1);
-    background: rgba(0, 0, 0, .20);
+    color: var(--white);
+    background: var(--shadow-dark);
 }
 
 .sidebar [aria-expanded="true"]:before {
@@ -165,8 +165,8 @@
     margin-bottom: 0;
     margin-left: 0;
     margin-right: 0;
-    border-top: #303030 solid 1px;
-    box-shadow: 0px 0px .25rem #303030;
+    border-top: var(--table-dark-head) solid 1px;
+    box-shadow: 0px 0px .25rem var(--shadow-dark-btn);
 }
 
 .sidebar > .container > .list-unstyled-bottom li {
@@ -229,7 +229,7 @@
 }
 
 .sidebar > .container > .list-unstyled-bottom li a {
-    color: rgba(255, 255, 255, 1);
+    color: var(--white);
     text-decoration: none;
 }
 
@@ -271,7 +271,6 @@
     font-size: 0.6rem;
     position: absolute;
     display: inline-block;
-    float: right;
     top: 0.3rem;
     right: 0.5rem;
 }
@@ -285,7 +284,7 @@ button.sb-addbtn {
     z-index: 10;
     display: none;
     border: none;
-    color: #ffffff;
+    color: var(--white);
     line-height: 2rem;
     top: auto;
     left: auto;
@@ -294,12 +293,12 @@ button.sb-addbtn {
     width: 3rem;
     height: 3rem;
     border-radius: 1.5rem;
-    box-shadow: 0px 0px .25rem rgb(40, 167, 69);
+    box-shadow: 0px 0px .25rem var(--shadow-success-btn);
     transition: box-shadow 0.3s;
 }
 
 button.sb-addbtn:hover {
-    box-shadow: 0px 0px .5rem rgb(40, 167, 69);
+    box-shadow: 0px 0px .5rem var(--shadow-success-focus);
 }
 
 button.sb-delbtn {
@@ -307,7 +306,7 @@ button.sb-delbtn {
     z-index: 10;
     display: none;
     border: none;
-    color: #ffffff;
+    color: var(--white);
     line-height: 2rem;
     top: auto;
     left: auto;
@@ -316,16 +315,21 @@ button.sb-delbtn {
     width: 3rem;
     height: 3rem;
     border-radius: 1.5rem;
-    box-shadow: 0px 0px .25rem rgb(220, 53, 69);
+    box-shadow: 0px 0px .25rem var(--shadow-danger-btn);
     transition: box-shadow 0.3s;
 }
 
 button.sb-delbtn:hover {
-    box-shadow: 0px 0px .5rem rgb(220, 53, 69);
+    box-shadow: 0px 0px .5rem var(--shadow-danger-focus);
 }
 
 button.sb-delbtn.onebtn {
     right: 4rem;
+}
+
+button.sb-delbtn.singlebtn {
+    right: 5rem;
+    display: inline-block;
 }
 
 button.sb-applybtn {
@@ -333,7 +337,7 @@ button.sb-applybtn {
     z-index: 10;
     display: block;
     border: none;
-    color: #ffffff;
+    color: var(--white);
     line-height: 2rem;
     top: auto;
     left: auto;
@@ -342,7 +346,7 @@ button.sb-applybtn {
     width: 3rem;
     height: 3rem;
     border-radius: 1.5rem;
-    box-shadow: 0px 0px .25rem rgb(40, 167, 69);
+    box-shadow: 0px 0px .25rem var(--shadow-success-btn);
     transition: box-shadow,right 0.3s;
 }
 
@@ -359,7 +363,7 @@ button.sb-delbtn.disabled.toggled + button.sb-addbtn.disabled.toggled + button.s
 }
 
 button.sb-applybtn:hover {
-    box-shadow: 0px 0px .5rem rgb(40, 167, 69);
+    box-shadow: 0px 0px .5rem var(--shadow-success-focus);
 }
 
 button.sb-addbtn.toggled, button.sb-delbtn.toggled {
@@ -391,10 +395,7 @@ button.sb-addbtn.disabled, button.sb-applybtn.disabled, button.sb-delbtn.disable
     .sidebar.collapse {
         margin-top: -250px;
     }
-
-    .sidebar.toggled {
-
-    }
+    
     .sidebar.toggled.active, .sidebar.show {
         z-index: 1000;
         margin-left: 0;

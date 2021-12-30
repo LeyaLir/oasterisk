@@ -1,26 +1,17 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\h263p;
+class h263pCodec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['h263'])&&$modules['format']['h263']['loaded'];
+    $result &= self::checkModule('format', 'h263', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => 'H.263+ video', "class" => 'h263p', "codec" => new self());
+    $result = (object) array("title" => 'H.263+ video', "name" => 'h263p');
     return $result;
   }
 

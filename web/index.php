@@ -9,11 +9,17 @@
     <!-- Bootstrap CSS -->
     <link rel="stylesheet" href="<?=fingerprint('/css/bootstrap.min.css')?>">
     <link rel="stylesheet" href="<?=fingerprint('/css/bootstrap-datetimepicker.css')?>">
+    <link rel="stylesheet" href="<?=fingerprint('/css/bootstrap-colorpicker.min.css')?>">
     <link rel="stylesheet" href="<?=fingerprint('/css/select2.min.css')?>">
     <link rel="stylesheet" href="<?=fingerprint('/css/select2-bootstrap.min.css')?>">
     <link rel="stylesheet" href="<?=fingerprint('/css/open-iconic-bootstrap.min.css')?>">
+    <link rel="stylesheet" href="<?=fingerprint('/css/gijgo/core.min.css')?>">
+    <link rel="stylesheet" href="<?=fingerprint('/css/gijgo/checkbox.min.css')?>">
+    <link rel="stylesheet" href="<?=fingerprint('/css/gijgo/datepicker.min.css')?>">
+    <link rel="stylesheet" href="<?=fingerprint('/css/gijgo/tree.min.css')?>">
+    <link rel="stylesheet" href="<?=fingerprint('/css/Chart.min.css')?>">
+    <link rel="stylesheet" href="/?json=colorcss">
     <link rel="stylesheet" href="<?=fingerprint('/css/sidebar.css')?>">
-    <link rel="stylesheet" href="<?=fingerprint('/css/gijgo.min.css')?>">
     <link rel="stylesheet" href="<?=fingerprint('/css/dashboard.css')?>">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <!-- jQuery first, then Tether, then Bootstrap JS. -->
@@ -31,7 +37,21 @@
         }).appendTo("head");
       }
     </script>
-    <title><?=$webmodules[$location]->getMenu()[0]?></title>
+    <title><?= $moduleclass::getMenu()->name ?></title>
+      <?php
+       $locmodules = array();
+       $loc=explode('/',$location);
+       $locpath=array_shift($loc);
+       foreach($loc as $locpart) {
+         $locpath.='/'.$locpart;
+         $submodule = findModuleByPath($locpath);
+         if($submodule) {
+           $submoduleclass = $submodule->class;
+           $submoduleobj =  new $submoduleclass();
+           $locmodules[] = (object) array('path' => $submodule->path, 'module' => $submoduleobj);
+         }
+       }
+      ?>
   </head>
   <body>
     <div class="modal fade" id='messagebox'>
@@ -77,7 +97,7 @@
     </nav>
 
     <main role="main" class="d-flex align-items-stretch pt-4 mt-2">
-     <div class="sidebar bg-light" id='sidebarCollapse'>
+     <div class="sidebar" id='sidebarCollapse'>
       <div class="container">
         <ul class="list-unstyled" id="lmenuaccordion">
             <?=getLeftMenu()?>
@@ -90,11 +110,8 @@
      <div class="mx-3 container-fluid position-relative">
       <div id='root-content'>
       <?php
-       $loc=explode('/',$location);
-       $locpath=array_shift($loc);
-       foreach($loc as $locpart) {
-         $locpath.='/'.$locpart;
-         if(isset($webmodules[$locpath])&&$webmodules[$locpath]->method_exists('render')) $webmodules[$locpath]->render();
+       foreach($locmodules as $module) {
+         if(is_subclass_of($module->module, 'core\ViewModule')) $module->module->render();
        }
       ?>
       </div>
@@ -102,8 +119,9 @@
        <p>Copyright © 2019 — <a href='https://oas.su/' target='_blank'>«OAS» LLC</a>
       <?php
        $version = null;
-       $path = explode('/',$webmodules[$location]->getFilepath());
+       $path = $locmodules[count($locmodules)-1]->path;
        $locpath=dirname(__FILE__).'/modules/';
+       $path = explode('/', substr($path, strlen($locpath)));
        foreach($path as $pathpart) {
          $locpath.=$pathpart.'/';
          if(file_exists($locpath.'version')) {
@@ -117,7 +135,7 @@
        </p>
       </footer>
      </div>
-     <div class="sidebar sidebar-right bg-light disabled" id='sidebarRightCollapse'>
+     <div class="sidebar sidebar-right disabled" id='sidebarRightCollapse'>
       <div class="container">
         <ul class="list-unstyled" id='rmenuaccordion'>
         </ul>
@@ -135,10 +153,16 @@
 
     <script src="<?=fingerprint('/js/popper.min.js')?>"></script>
     <script src="<?=fingerprint('/js/bootstrap.min.js')?>"></script>
-    <script src="<?=fingerprint('/js/gijgo.min.js')?>"></script>
     <script src="<?=fingerprint('/js/moment-with-locales.js')?>"></script>
     <script src="<?=fingerprint('/js/bootstrap-datetimepicker.js')?>"></script>
+    <script src="<?=fingerprint('/js/bootstrap-colorpicker.min.js')?>"></script>
     <script src="<?=fingerprint('/js/select2.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/gijgo/core.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/gijgo/datepicker.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/gijgo/checkbox.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/gijgo/tree.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/Chart.min.js')?>"></script>
+    <script src="<?=fingerprint('/js/chartjs-plugin-colorschemes.min.js')?>"></script>
     <script src="<?=fingerprint('/locales/select2.ru.js')?>"></script>
     <script src="<?=fingerprint('/js/ie10-viewport-bug-workaround.js')?>"></script>
     <script src="<?=fingerprint('/js/contextmenu.js')?>"></script>
@@ -147,6 +171,7 @@
     <script src="<?=fingerprint('/js/Sortable.js')?>"></script>
     <script src="<?=fingerprint('/js/sidebar.js')?>"></script>
     <script>
+      var urilocation = '<?=$location?>';
       var rootcontent = document.querySelector('#root-content');
       function logout() {
         $.getJSON('/?json=logout', function(data) {
@@ -171,13 +196,10 @@
         }
       });
     </script>
-    <?php
-       $loc=explode('/',$location);
-       $locpath=array_shift($loc);
-       foreach($loc as $locpart) {
-         $locpath.='/'.$locpart;
-         if(isset($webmodules[$locpath])&&$webmodules[$locpath]->method_exists('scripts')) $webmodules[$locpath]->scripts();
+      <?php
+       foreach($locmodules as $module) {
+         if(method_exists($module->module, 'scripts')) $module->module->scripts();
        }
-     ?>
+      ?>
   </body>
 </html>

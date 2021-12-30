@@ -58,6 +58,14 @@ function sidebar_apply(applyfunc) {
   }
 }
 
+function sidebar_reset(resetfunc) {
+  if(resetfunc==null) {
+    $('button.sb-delbtn').addClass('disabled').removeClass('singlebtn');
+  } else {
+    $('button.sb-delbtn').removeClass('disabled').addClass('singlebtn').off('click').on('click', function(e) {resetfunc(e);});
+  }
+}
+
 function rightsidebar_init(control, delfunc, addfunc, selectfunc) {
   var bar = $(control);
   $('.sidebar + div').addClass('sb-right');
@@ -131,7 +139,7 @@ function rightsidebar_add(list, item) {
     if(typeof item.items != 'undefined') {
       if(item.items.length>0) {
         listitem.children().prop('href', '#sub-'+item.id).attr('data-toggle', 'collapse');
-        var sublist = $('<ul id=\'sub-'+item.id+'\' class=\'list-unstyled collapse\' data-parent=\'#accrodion\'></ul>').appendTo(listitem);
+        var sublist = $('<ul id=\'sub-'+item.id+'\' class=\'list-unstyled collapse\' data-parent=\'#rmenuaccordion\'></ul>').appendTo(listitem);
         for(var i=0; i<item.items.length; i++) {
           rightsidebar_add(sublist, item.items[i]);
         }

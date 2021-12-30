@@ -1,16 +1,28 @@
 <?php
 
-namespace core\cdr\filter\dial;
+namespace core;
 
-class Module {
+class DialCdrFilter extends CdrFilter {
 
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'cdr/filter');
-    return $result;
+  public static function check() {
+    return true;
   }
 
-  public function check($write = false) {
-    return checkLicense('oasterisk-core');
+  public function apps() {
+    return array('Dial');
+  }
+
+  public function filter($data) {
+    $records=&$data->records;
+    $record=&$records[$data->record];
+    switch($record->entry->app) {
+      case 'Dial': {
+        if(strpos($record->src->channel, 'Local')===0) {
+          unset($records[$data->record]);
+        }
+      } break;
+    }
+    return false;
   }
 
 }

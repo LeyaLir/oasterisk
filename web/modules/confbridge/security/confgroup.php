@@ -1,10 +1,8 @@
 <?php
 
-namespace confbridge\security\confgroup;
+namespace confbridge;
 
-require_once 'web/seczone.php';
-
-class Module extends \SecZone {
+class ConfbridgeGroupSecZone extends \core\SecZone {
 
   protected static $zoneclass = 'confbridge_group';
   protected static $zonename = 'Группы участников конференц-комнат';

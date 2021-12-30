@@ -1,46 +1,20 @@
 <?php
 
-namespace confbridge\views\settings\rooms\room;
+namespace confbridge;
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+class PersistentRoomSettings extends \core\ViewModule {
 
-class Module {
-
-  public static function getValue(&$array, $key, $default) {
-    if(isset($array[$key])) return $array[$key];
-    return $default;
+  public static function getLocation() {
+    return 'settings/rooms/room';
   }
 
-  public static function setValue(&$array, $key, $value) {
-    if(isset($array[$key])&&($value==="")) unset($array[$key]);
-    if($value!=='') $array[$key] = $value;
-    if(count($array)==0) return false;
-    return true;
+  public static function getMenu() {
+    return (object) array('name' => 'Постоянные комнаты', 'prio' => 1, 'icon' => 'oi oi-project');
   }
 
-  public static function setSectionValue(&$array, $section, $key, $value) {
-    if(isset($array[$section])) {
-      if(!self::setValue($array[$section],$key,$value)&&(count($array[$section])==0)) unset($array[$section]);
-    }
-  }
-
-  public function register() {
-    $result = array("path" => 'settings/rooms/room', "menu" => array('Постоянные комнаты', 1, "oi oi-project"), "namespace" => 'confbridge/room');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= checkLicense('oasterisk-confbridge');
-    return $result;
-  }
-
-  public function info() {
-    $result = array("name" => 'Постоянные комнаты', "class" => 'persistent', "room" => new self(), "reload" => "updatePersistentRoom()", "zoneclass" => 'confbridge_room');
+    $result &= self::checkPriv('settings_reader');
     return $result;
   }
 
@@ -48,177 +22,224 @@ class Module {
     return strcmp($a,$b);
   }
 
-  public static function &_getObjects() {
-    $rooms = array();
-    $confmodule = getModuleByNameSpace('confbridge');
-    if($confmodule) {
-      $rooms=$confmodule->getPersistentRooms();
-    }
-    usort($rooms, array(__CLASS__, "orderroom"));
-    foreach($rooms as $roomkey => $room) {
-      $rooms[$roomkey]=array('id' => $room, 'text' => $room);
-    }
-    return $rooms;
+  public static function getZoneInfo() {
+    $result = new \SecZoneInfo();
+    $result->zoneClass = 'confbridge_room';
+    $result->getObjects = function () {
+                              $rooms = array();
+                              $confmodule = new \confbridge\ConfbridgeModule();
+                              if($confmodule) {
+                                $rooms=$confmodule->getRooms();
+                              }
+                              usort($rooms, array(__CLASS__, "orderroom"));
+                              foreach($rooms as $roomkey => $room) {
+                                $rooms[$roomkey]=(object) array('id' => $room, 'text' => $room);
+                              }
+                              return $rooms;
+                            };
+    return $result;
   }
 
-  public function &getObjects() {
-    return self::_getObjects();
+  public static function getObjects() {
+    $getObjects = self::getZoneInfo()->getObjects;
+    return $getObjects();
   }
 
-  public function json() {
-    global $permissions;
-    $zonesmodule=getModuleByNameSpace('core/seczones');
+  public function json(string $request, \stdClass $request_data) {
+    $zonesmodule=getModuleByClass('core\SecZones');
     if($zonesmodule) $zonesmodule->getCurrentSeczones();
-    $result = array();
-    switch($_GET['json']) {
+    $result = new \stdClass();
+    switch($request) {
       case "persistent-rooms": {
-        $rooms=self::_getObjects();
+        $return = array();
+        $rooms=self::getObjects();
         foreach($rooms as $room) {
-          if(checkEffectivePriv('confbridge_room', $room['id'], 'settings_reader')) $result['rooms'][]=$room;
+          if(self::checkEffectivePriv('confbridge_room', $room->id, 'settings_reader')) $return[]=(object) array('id' => $room->id, 'title' => $room->text);
         }
+        $result = self::returnResult($return);
       } break;
       case "persistent-room": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_GET['id'])&&checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_reader')) { 
-          $reader = new IniReader();
-          $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
-          $result=$confmodule->getPersistentRoom($_GET['id']);
-          foreach($result['users'] as $userkey => $user) {
-            $result['users'][$userkey]['admin'] = false;
-            $result['users'][$userkey]['marked'] = false;
-            $result['users'][$userkey]['waitmarked'] = false;
-            $result['users'][$userkey]['endmarked'] = false;
-            $result['users'][$userkey]['muted'] = false;
-            if(isset($confbridgecfg[$user['profile']])) {
-              $profile = $confbridgecfg[$user['profile']];
-              $result['users'][$userkey]['admin'] = isset($profile['admin'])?($profile['admin']=='yes'):false;
-              $result['users'][$userkey]['marked'] = isset($profile['marked'])?($profile['marked']=='yes'):false;
-              $result['users'][$userkey]['waitmarked'] = isset($profile['wait_marked'])?($profile['wait_marked']=='yes'):false;
-              $result['users'][$userkey]['endmarked'] = isset($profile['end_marked'])?($profile['end_marked']=='yes'):false;
-              $result['users'][$userkey]['muted'] = isset($profile['startmuted'])?($profile['startmuted']=='yes'):false;
+        $abmodule = null;
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($request_data->id)&&self::checkEffectivePriv('confbridge_room', $request_data->id, 'settings_reader')) { 
+          $return = new \stdClass();
+          $ini = new \INIProcessor('/etc/asterisk/confbridge.conf');
+          $return=$confmodule->getPersistentRoom($request_data->id);
+          foreach($return->users as $userkey => $user) {
+            $return->users[$userkey]->admin = false;
+            $return->users[$userkey]->marked = false;
+            $return->users[$userkey]->waitmarked = false;
+            $return->users[$userkey]->endmarked = false;
+            $return->users[$userkey]->muted = false;
+            $userprofile = $user->profile;
+            if(isset($ini->$userprofile)) {
+              $defaultsettings = '{
+                "admin": "!no",
+                "marked": "!no",
+                "wait_marked": "!no",
+                "end_marked": "!no",
+                "startmuted": "!no"
+              }';
+              $profile = $ini->$userprofile->getDefaults($defaultsettings);
+              $return->users[$userkey]->admin = $profile->admin;
+              $return->users[$userkey]->marked = $profile->marked;
+              $return->users[$userkey]->waitmarked = $profile->wait_marked;
+              $return->users[$userkey]->endmarked = $profile->end_marked;
+              $return->users[$userkey]->muted = $profile->startmuted;
             }
-          }
-          $result['id']=$_GET['id'];
-          $groups=array();
-          foreach($result['groups'] as $group) {
-            $groups[]=$group['id'];
-          }
-          $result['groups']=$groups;
-          if($zonesmodule&&empty($permissions['zones'])) {
-            $result['zones']=$zonesmodule->getObjectSeczones('confbridge_room', $_GET['id']);
-          }
-          $result['readonly']=!checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_writer');
-        }
-      } break;
-      case "remove-persistent-room": {
-        $confmodule=getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_GET['id'])&&checkEffectivePriv('confbridge_room', $_GET['id'], 'settings_writer')) { 
-          if($zonesmodule) {
-            foreach($zonesmodule->getObjectSeczones('confbridge_room', $_GET['id']) as $zone) {
-              $zonesmodule->removeSeczoneObject($zone, 'confbridge_room', $_GET['id']);
-            }
-          }
-          $result['success']=$confmodule->removePersistentRoom($_GET['id'])?1:0;
-          $confmodule->cancelPersistentRoom($_GET['id']);
-        }
-      } break;
-      case "save-persistent-room": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if(($confmodule)&&isset($_POST['id'])&&checkEffectivePriv('confbridge_room', $_POST['id'], 'settings_writer')) { 
-          if(isset($_POST['id'])&&($_POST['id']!='')&&($_POST['id']!=$_POST['new_id'])) {
-            if($zonesmodule&&empty($permissions['zones'])) {
-              foreach($zonesmodule->getObjectSeczones('confbridge_room', $_POST['id']) as $zone) {
-                 $zonesmodule->removeSeczoneObject($zone, 'confbridge_room', $_POST['id']);
+            if(strpos($return->users[$userkey]->chan,'Local/')===0) {
+              $chaninfo = explode('@', substr($return->users[$userkey]->chan, 6));
+              if(!$abmodule) $abmodule = getModuleByClass('addressbook\AddressBook');
+              if($abmodule) {
+                $contact = $abmodule->getContact(substr($chaninfo[1], 3), $chaninfo[0]);
+                if($contact) $return->users[$userkey]->number = implode(', ', $contact->numbers);
               }
             }
           }
-          if((!isset($_POST['id']))||$_POST['id']=='') {
-            if($zonesmodule&&!empty($permissions['zones'])) {
-              $eprivs = $zonesmodule->getCurrentPrivs('confbridge_room', $_POST['new_id']);
+          $return->id=$request_data->id;
+          $groups=array();
+          foreach($return->groups as $group) {
+            $groups[]=$group->id;
+          }
+          $return->groups = $groups;
+          if($zonesmodule&&!self::checkZones()) {
+            $return->zones=$zonesmodule->getObjectSeczones('confbridge_room', $request_data->id);
+          }
+          $return->readonly=!self::checkEffectivePriv('confbridge_room', $request_data->id, 'settings_writer');
+          $result = self::returnResult($return);
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
+        }
+      } break;
+      case "remove-persistent-room": {
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($request_data->id)&&self::checkPriv('settings_writer')) { 
+          $confmodule->cancelPersistentRoom($request_data->id);
+          if($confmodule->removePersistentRoom($request_data->id)) {
+            $result = self::returnSuccess('Конференц-комната успешно удалена');
+            if($zonesmodule) {
+              foreach($zonesmodule->getObjectSeczones('confbridge_room', $request_data->id) as $zone) {
+                $zonesmodule->removeSeczoneObject($zone, 'confbridge_room', $request_data->id);
+              }
+            }
+          } else {
+            $result = self::returnError('danger', 'Не удалось удалить конференц-комнату');
+            $confmodule->schedulePersistentRooms();
+          }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
+        }
+      } break;
+      case "save-persistent-room": {
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if(($confmodule)&&isset($request_data->id)&&self::checkEffectivePriv('confbridge_room', $request_data->id, 'settings_writer')) { 
+          if(isset($request_data->id)&&($request_data->id!='')&&($request_data->id!=$request_data->new_id)) {
+            $confmodule->cancelPersistentRoom($request_data->id);
+            if($zonesmodule&&self::checkZones()) {
+              $zones = $zonesmodule->getObjectSeczones('confbridge_room', $request_data->id);
+              foreach($zones as $zone) {
+                $zonesmodule->removeSeczoneObject($zone, 'confbridge_room', $request_data->id);
+                $zonesmodule->addSeczoneObject($zone, 'confbridge_room', $request_data->new_id);
+              }
+            }
+          }
+          if((!isset($request_data->id))||$request_data->id=='') {
+            if($zonesmodule&&self::checkZones()) {
+              $eprivs = $zonesmodule->getCurrentPrivs('confbridge_room', $request_data->new_id);
               $zone = isset($eprivs['settings_writer'])?$eprivs['settings_writer']:false;
               if(!$zone) $zone = isset($eprivs['settings_reader'])?$eprivs['settings_reader']:false;
               if($zone) {
-                $zonesmodule->addSeczoneObject($zone, 'confbridge_room', $_POST['new_id']);
+                $zonesmodule->addSeczoneObject($zone, 'confbridge_room', $request_data->new_id);
               } else {
-                $result['success']=';deny';
+                $result = self::returnError('danger', 'Отказано в доступе');
                 break;
               }
             }
           }
-          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&empty($permissions['zones']))) {
-            $zones = $zonesmodule->getObjectSeczones('confbridge_room', $_POST['new_id']);
+          if(findModuleByPath('settings/security/seczones')&&($zonesmodule&&!self::checkZones())) {
+            $zones = $zonesmodule->getObjectSeczones('confbridge_room', $request_data->new_id);
             foreach($zones as $zone) {
-              $zonesmodule->removeSeczoneObject($zone, 'confbridge_room', $_POST['new_id']);
+              $zonesmodule->removeSeczoneObject($zone, 'confbridge_room', $request_data->new_id);
             }
-            if(isset($_POST['zones'])) foreach($_POST['zones'] as $zone) {
-              $zonesmodule->addSeczoneObject($zone, 'confbridge_room', $_POST['new_id']);
+            if(is_array($request_data->zones)) foreach($request_data->zones as $zone) {
+              $zonesmodule->addSeczoneObject($zone, 'confbridge_room', $request_data->new_id);
             }
           }
-          $result['id']=$_POST['new_id'];
-          if(!isset($_POST['users'])) $_POST['users']=array(); //fixup empty room
-          if(!isset($_POST['groups'])) $_POST['groups']=array(); //and no groups in room
-          $result['success']=$confmodule->savePersistentRoom($_POST['id'], $_POST['new_id'], $_POST['alias'], $_POST['pin'], $_POST['maxcount'], $_POST['regex'], $_POST['profile'], $_POST['users'], $_POST['from'], $_POST['to'], $_POST['offset'], $_POST['days'], $_POST['enabled'], $_POST['groups'], $_POST['activeoncall'], $_POST['disallowcallout'])?1:0;
-          if(($result['success'])&&($_POST['enabled']=='true')) {
-            if($_POST['id']!=$_POST['new_id']) {
-              system('/bin/sh -c \'find /var/spool/asterisk/outgoing -name "room_'.$_POST['id'].'_*" -exec rm {} \;\'');
-            }
-            $days=explode('&', $_POST['days']);
-            $ftime=explode(':', $_POST['from']);
-            $ttime=explode(':', $_POST['to']);
-            $now = new \DateTime();
-            $fschedule = new \DateTime();
-            $fschedule->setTimezone(new \DateTimeZone('GMT'));
-            $fschedule->setTime($ftime[0],$ftime[1]);
-            $tschedule = new \DateTime();
-            $tschedule->setTimezone(new \DateTimeZone('GMT'));
-            $tschedule->setTime($ttime[0],$ttime[1]);
-            if($fschedule->getTimestamp()>$tschedule->getTimestamp()) $tschedule->add(new \DateInterval('P1D'));
-            $flschedule = clone $fschedule;
-            if(isset($_POST['offset'])&&($_POST['offset']!=0)) {
-              if($_POST['offset']>0) {
-                $flschedule->add(new \DateInterval('PT'.$_POST['offset'].'M'));
-              } else {
-                $flschedule->sub(new \DateInterval('PT'.(-1*$_POST['offset']).'M'));
+          if(!is_array($request_data->users)) $request_data->users=array(); //fixup empty room
+          if(!is_array($request_data->groups)) $request_data->groups=array(); //and no groups in room
+          if($confmodule->savePersistentRoom($request_data->id, $request_data->new_id, $request_data->alias, $request_data->pin, $request_data->maxcount, $request_data->regex, $request_data->profile, $request_data->users, $request_data->from, $request_data->to, $request_data->offset, $request_data->days, $request_data->enabled, $request_data->groups, $request_data->activeoncall, $request_data->disallowcallout, $request_data->useinstatistics, $request_data->activatebefore)) {
+            $result = self::returnSuccess();
+            if($request_data->enabled=='true') {
+              if($request_data->id!=$request_data->new_id) {
+                system('/bin/sh -c \'find /var/spool/asterisk/outgoing -name "room_'.$request_data->id.'_*" -exec rm {} \;\'');
               }
-            }
-            if($flschedule->format('d')>$fschedule->format('d')) {
-              $flschedule->sub(new \DateInterval('P1D'));
-              $fschedule->sub(new \DateInterval('P1D'));
-              $tschedule->sub(new \DateInterval('P1D'));
-            } elseif($flschedule->format('d')<$fschedule->format('d')) {
-              $flschedule->add(new \DateInterval('P1D'));
-              $fschedule->add(new \DateInterval('P1D'));
-              $tschedule->add(new \DateInterval('P1D'));
-            }
-            if($now->getTimestamp()>$fschedule->getTimestamp()||(($_POST['days']!='')&&!in_array(strtolower($flschedule->format('D')),$days))) {
-              $fschedule->add(new \DateInterval('P1D'));
-              $flschedule->add(new \DateInterval('P1D'));
-              if($_POST['days']!='') {
-                while(!in_array(strtolower($flschedule->format('D')),$days)) {
-                  $fschedule->add(new \DateInterval('P1D'));
-                  $flschedule->add(new \DateInterval('P1D'));
+              $days=explode('&', $request_data->days);
+              $ftime=explode(':', $request_data->from);
+              $ttime=explode(':', $request_data->to);
+              $now = new \DateTime();
+              $fschedule = new \DateTime();
+              $fschedule->setTimezone(new \DateTimeZone('GMT'));
+              $fschedule->setTime($ftime[0],$ftime[1]);
+              $tschedule = new \DateTime();
+              $tschedule->setTimezone(new \DateTimeZone('GMT'));
+              $tschedule->setTime($ttime[0],$ttime[1]);
+              if($fschedule->getTimestamp()>$tschedule->getTimestamp()) $tschedule->add(new \DateInterval('P1D'));
+              $flschedule = clone $fschedule;
+              if(isset($request_data->offset)&&($request_data->offset!=0)) {
+                if($request_data->offset>0) {
+                  $flschedule->add(new \DateInterval('PT'.$request_data->offset.'M'));
+                } else {
+                  $flschedule->sub(new \DateInterval('PT'.(-1*$request_data->offset).'M'));
                 }
               }
+              if($flschedule->format('d')>$fschedule->format('d')) {
+                $flschedule->sub(new \DateInterval('P1D'));
+                $fschedule->sub(new \DateInterval('P1D'));
+                $tschedule->sub(new \DateInterval('P1D'));
+              } elseif($flschedule->format('d')<$fschedule->format('d')) {
+                $flschedule->add(new \DateInterval('P1D'));
+                $fschedule->add(new \DateInterval('P1D'));
+                $tschedule->add(new \DateInterval('P1D'));
+              }
+              if($now->getTimestamp()>$fschedule->getTimestamp()||(($request_data->days!='')&&!in_array(strtolower($flschedule->format('D')),$days))) {
+                $fschedule->add(new \DateInterval('P1D'));
+                $flschedule->add(new \DateInterval('P1D'));
+                if($request_data->days!='') {
+                  while(!in_array(strtolower($flschedule->format('D')),$days)) {
+                    $fschedule->add(new \DateInterval('P1D'));
+                    $flschedule->add(new \DateInterval('P1D'));
+                  }
+                }
+              }
+              $confmodule->cancelPersistentRoom($request_data->new_id);
+              $confmodule->startPersistentRoom($request_data->new_id, $fschedule->getTimestamp());
+            } else {
+              system('/bin/sh -c \'find /var/spool/asterisk/outgoing -name "room_'.$request_data->new_id.'_*" -exec rm {} \;\'');
             }
-            $confmodule->cancelPersistentRoom($_POST['new_id']);
-            $confmodule->startPersistentRoom($_POST['new_id'], $fschedule->getTimestamp());
           } else {
-            system('/bin/sh -c \'find /var/spool/asterisk/outgoing -name "room_'.$_POST['new_id'].'_*" -exec rm {} \;\'');
+            $result = self::returnError('danger', 'Не удалось сохранить конференц-комнату');
           }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
       case "schedule-persistent-rooms": {
-        if(in_array('settings_writer', $permissions['privs'])) {
-          $confmodule = null;
-          foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        if(self::checkPriv('settings_writer')) {
+          $confmodule = new \confbridge\ConfbridgeModule();
           if($confmodule) {
-            $result['success']=$confmodule->schedulePersistentRooms()?1:0;
+            if($confmodule->schedulePersistentRooms()) {
+              $result = self::returnSuccess();
+            } else {
+              $result = self::returnError('danger', 'Не удалось перепланировать конференц-комнаты');
+            }
           }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
       case "persistent-groups": {
-        global $webmodules;
-        $result=$webmodules['settings/rooms/group']->json();
+        $module = new \confbridge\PersistentGroupSettings();
+        $result = $module->json($request, $request_data);
       } break;
     }
     return $result;
@@ -226,37 +247,40 @@ class Module {
 
   public function scripts() {
     global $location;
-    global $permissions;
     ?>
       <script>
       var card=null;
+      var add_btn=null;
       var roomprofiles=[];
       var users=[];
       var user=null;
       var group=null;
       var persistent_room_id='';
+
       function updatePersistentRooms() {
-        $.getJSON('/<?=$location?>',{json: 'persistent-rooms'}).done(function(data) {
+        sendRequest('persistent-rooms').success(function(data) {
           var hasactive=false;
           var items=[];
-          if(data.rooms.length) {
-            for(var i = 0; i < data.rooms.length; i++) {
-              if(data.rooms[i].id==persistent_room_id) hasactive=true;
-              items.push({id: data.rooms[i].id, title: data.rooms[i].text, active: data.rooms[i].id==persistent_room_id});
+          if(data.length) {
+            for(var i = 0; i < data.length; i++) {
+              if(data[i].id==persistent_room_id) hasactive=true;
+              data[i].active = data[i].id==persistent_room_id;
+              items.push(data[i]);
             }
           }
           rightsidebar_set('#sidebarRightCollapse', items);
           if(!hasactive) {
             card.hide();
-            window.history.pushState(persistent_room_id, $('title').html(), '/<?=$location?>');
+            window.history.pushState(persistent_room_id, $('title').html(), '/'+urilocation);
             rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
             sidebar_apply(null);
             persistent_room_id='';
-            if(data.rooms.length>0) loadPersistentRoom(data.rooms[0].id);
+            if(data.length>0) loadPersistentRoom(data[0].id);
           } else {
             rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
             sidebar_apply(sbapply);
           }
+          return false;
         });
       }
 
@@ -274,10 +298,15 @@ class Module {
       }
 
       function updatePersistentRoom() {
-        if(persistent_room_id!=0) $.getJSON('/<?=$location?>',{json: 'persistent-room', id: persistent_room_id}).done(function(data) {
+        if(persistent_room_id!=0) sendRequest('persistent-room', {id: persistent_room_id}).success(function(data) {
           if(typeof data.id != 'undefined') {
             rightsidebar_activate('#sidebarRightCollapse', data.id);
-            rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
+            rightsidebar_init('#sidebarRightCollapse', data.readonly?null:sbdel, (room_profiles.length == 0)?null:sbadd, sbselect);
+            roomprofiles = [];
+            for(var i=0; i<room_profiles.length; i++) {
+              roomprofiles.push({id: room_profiles[i].id, text: room_profiles[i].title});
+            }
+            card.setValue({profile: {value: roomprofiles, clean: true}});
 
             data.period = {from: data.from, for: data.to};
             data.days = data.days.split('&');
@@ -285,6 +314,7 @@ class Module {
             user=data.users;
             delete data.users;
             card.setValue(data);
+            if((menu_profiles.length == 0)||(user_profiles.length == 0)) add_btn.hide();
             updateUsers();
             if(data.readonly) card.disable(); else card.enable();
             sidebar_apply(data.readonly?null:sbapply);
@@ -301,7 +331,7 @@ class Module {
             if(user[i].marked&&user[i].admin) status='danger';
             else if(user[i].admin) status='warning';
             else if(user[i].marked) status='success';
-            users.push({id: 'user_'+i, text: user[i].callerid, subtext: user[i].chan, class: status, mode: user[i].auto});
+            users.push({id: 'user_'+i, text: user[i].callerid, subtext: (typeof user[i].number != 'undefined')?(user[i].chan+' ('+user[i].number+')'):user[i].chan, class: status, mode: user[i].auto});
           }
         }
         card.setValue({users: {value: users, clean: true}});
@@ -343,50 +373,64 @@ class Module {
       function removePersistentRoom() {
         showdialog('Удаление комнаты','Вы уверены что действительно хотите удалить постоянную конференц-комнату?',"error",['Yes','No'],function(e) {
           if(e=='Yes') {
-            $.getJSON('/<?=$location?>',{json: 'remove-persistent-room', id: persistent_room_id}).done(function(data) {
-              if(data.success) {
-                showalert('success','Конференц-комната успешно удалена');
-                updatePersistentRooms();
-              } else {
-                showalert('warning','Не удалось удалить конференц-комнату');
-              }
+            sendRequest('remove-persistent-room', {id: persistent_room_id}).success(function(data) {
+              updatePersistentRooms();
+              return true;
             });
           }
         });
       }
 
       function savePersistentRoom() {
-        showdialog('Изменение комнаты','Вы уверены что действительно хотите сохранить изменения постоянной конференц-комнаты?',"warning",['Yes','No'],function(e) {
-          if(e=='Yes') {
-            var data = card.getValue();
-            data.from = data.period.from;
-            data.to = data.period.for;
-            data.offset = new moment().utcOffset();
-            data.new_id=data.id;
-            data.id=persistent_room_id;
-            if(data.new_id=='') {
-                showalert('warning','Не задан идентификатор комнаты');
-                return false;
+        var data = card.getValue();
+        data.from = data.period.from;
+        data.to = data.period.for;
+        data.offset = new moment().utcOffset();
+        data.new_id=data.id;
+        data.id=persistent_room_id;
+        data.days = data.days.join('&');
+        var users=[];
+        for(var i=0; i<data.users.length; i++) {
+          users.push(user[data.users[i].substr(5)]);
+        }
+        data.users=users;
+        delete data.period;
+        if(data.new_id=='') {
+          showalert('warning','Не задан идентификатор комнаты');
+          return false;
+        }
+        if((persistent_room_id!='')&&(data.new_id!=persistent_room_id)) {
+          showdialog('Наименование комнаты изменено','Выберите действие с комнатой:',"warning",['Rename','Copy', 'Cancel'],function(e) {
+            var $proceed = false;
+            if(e=='Rename') {
+              proceed=true;
             }
-            data.days = data.days.join('&');
-            var users=[];
-            for(var i=0; i<data.users.length; i++) {
-              users.push(user[data.users[i].substr(5)]);
+            if(e=='Copy') {
+              proceed=true;
+              persistent_room_id='';
+              data.id = '';
             }
-            data.users=users;
-            delete data.period;
-            $.ajax({ type: 'POST', url: '/<?=$location?>?json=save-persistent-room', dataType: 'json', data: data}).done(function(data) {
-              if(data.success) {
-                showalert('success','Конференц-комната успешно изменена');
-                persistent_room_id = data.id;
+            if(proceed) {
+              sendRequest('save-persistent-room', data).success(function() {
+                persistent_room_id = data.new_id;
                 updatePersistentRooms();
                 updatePersistentRoom();
-              } else {
-                showalert('warning','Не удалось изменить конференц-комнату');
-              }
-            });
-          }
-        });
+                return true;
+              });
+            };
+          });
+        } else {
+          showdialog('Изменение комнаты','Вы уверены что действительно хотите сохранить изменения постоянной конференц-комнаты?',"warning",['Yes','No'],function(e) {
+            if(e=='Yes') {
+              sendRequest('save-persistent-room', data).success(function() {
+                persistent_room_id = data.new_id;
+                updatePersistentRooms();
+                updatePersistentRoom();
+                return true;
+              });
+            }
+          });
+        }
       }
 
       function removePersistentRoomUser(sender, user) {
@@ -411,7 +455,7 @@ class Module {
       }
 
 <?php
-  if(in_array('settings_writer', $permissions['privs'])) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbadd(e) {
@@ -442,10 +486,10 @@ class Module {
         card = new widgets.section(rootcontent,null);
         obj = new widgets.input(card, {id: 'id', pattern: '[а-яА-Яa-zA-Z0-9«»_ -]+', placeholder: 'unique_id'}, "Наименование конференции", "Наименовение конференц-комнаты для оператора");
 <?php
-        if(getModuleByPath('settings/security/seczones')) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
+        if(findModuleByPath('settings/security/seczones')) {
+          $zonesmodule=getModuleByClass('core\SecZones');
           if($zonesmodule) $zonesmodule->getCurrentSeczones();
-          if($zonesmodule&&empty($permissions['zones'])) {
+          if($zonesmodule&&!$this->checkZones()) {
             printf('var values = [];');
             foreach($zonesmodule->getSeczones() as $zone => $name) {
               printf('values.push({id: "%s", text: "%s"});', $zone, $name);
@@ -465,6 +509,11 @@ class Module {
         cont = new widgets.columns(subcard,2);
         cont.node.classList.add('form-group');
         obj = new widgets.checkbox(cont, {id: 'disallowcallout', value: false}, "Запретить оператору сбор неактивной комнаты", "Позволяет ограничить оператору возможность вызова участников неактивной конференции.<br>Если у оператора есть право осуществлять исходящие вызовы, то данная опция к нему не применяется.");
+        var subcard = new widgets.section(card,null);
+        subcard.node.classList.add('row');
+        cont = new widgets.columns(subcard,2);
+        cont.node.classList.add('form-group');
+        obj = new widgets.checkbox(cont, {id: 'useinstatistics', value: true}, "Использовать в аналитике", "Включает вывод аналитики по конференц-комнате");
         obj = new widgets.section(card, null);
         obj.node.classList.add('form-group');
         obj.node.classList.add('text-center');
@@ -479,6 +528,7 @@ class Module {
         ]});
         obj = new widgets.datetimefromto(card, {id: 'period', format: 'HH:mm', value: {from: '00:00', for: '23:59'}});
         obj.setValue({utc: true});
+        obj = new widgets.input(card, {id: 'activatebefore', value: '0', pattern: '[0-9]+'}, "Активировать за", "Позволяет осуществлять входящие вызовы за N секунд до автовызова участников комнаты");
         obj = new widgets.input(card, {id: 'pin', pattern: '[0-9]+'}, "Номер конференц-комнаты", "Задает номер конференции, запрашиваемый при входящем вызове");
         obj = new widgets.input(card, {id: 'maxcount', pattern: '[0-9]+'}, "Максимальное количество участников", "Позволяет переопределить максимальное количество участников проводимой конференции");
         obj = new widgets.input(card, {id: 'regex'}, "Шаблон фильтра", "Задает регулярное выражение фильтра входящих номеров. Если номер соответствует шаблону фильтра, доступ для такого номера будет запрещен к проводимой конференции.<br>Исключением являются номера явно добавленные в список участников конференц-комнаты.<small><br><br><b>Пример:</b> <i>.*</i><br><b>Действие:</b> Разрешает входящие подключения только явному перечню участников.<br><br><b>Пример:</b> <i>((8|+7)9[0-9]{9})|(650[0-9]{3})</i><br><b>Действие:</b> Запрещает входящие подключения сотовых телефонов и шестизначных номеров начинающихся с 650.</small>");
@@ -486,7 +536,7 @@ class Module {
         obj = new widgets.section(card, null);
         obj.node.classList.add('form-group');
         obj.node.classList.add('text-center');
-        obj = new widgets.button(obj, {onClick: showUserAdd, class: 'success'}, "Добавить участника");
+        add_btn = new widgets.button(obj, {onClick: showUserAdd, class: 'success'}, "Добавить участника");
         obj = new widgets.list(card, {id: 'users', controls: [{id: 'mode', class: 'buttons', initval: {clean: true, value: [{id: false, text: _('manual',"Ручной"), checked: true},{id: true, text: _('auto',"Авто")}]}}], remove: true, edit: true}, "Список участников конференц комнаты", "Задает список участников конференц-комнаты.<br>Участники, объявленные в настройках конференц-комнаты переопределяют профили совпадающих абонентов из включаемых групп участников.<br>Участники могут быть автоматически вызваны при сборе селектора по расписанию переключением режима в \"Автоматический\"");
         obj.onRemove = removePersistentRoomUser;
         obj.onEdit = editPersistentRoomUser;
@@ -494,24 +544,19 @@ class Module {
         obj = new widgets.collection(card, {id: 'groups'}, "Группы участников", "Определяет набор групп участников конференц комнаты. Одна группа может быть включена в несколько конференц-комнат.");
         obj.onRemove = removeRoomGroup;
         card.hide();
-        $.getJSON('/<?=$location?>',{json: 'room-profiles'}).done(function(data) {
-          for(var i=0; i<data.profiles.length; i++) {
-            roomprofiles.push({id: data.profiles[i].id, text: data.profiles[i].title});
+        sendRequest('persistent-groups').success(function(data) {
+          for(var i = 0; i < data.length; i++) {
+            data[i].text = data[i].title;
           }
-          card.setValue({profile: {value: roomprofiles, clean: true}});
-          $.getJSON('/<?=$location?>',{json: 'persistent-groups'}).done(function(data2) {
-            card.setValue({groups: {value: data2.groups, clean: true}});
-            updatePersistentRooms();
-          });
+          card.setValue({groups: {value: data, clean: true}});
         });
+        updatePersistentRooms();
       })
       </script>
     <?php
   }
 
   public function render() {
-    $module=getModuleByPath('settings/rooms');
-    if($module&&$module->method_exists('dialog')) $module->dialog();
     ?>
         <input type="password" hidden/>
     <?php

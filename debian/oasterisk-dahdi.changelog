@@ -1,3 +1,21 @@
+oasterisk (0.9.15-r1264) unstable; urgency=medium
+
+License check removed
+
+ -- Ivan Batalin <director@oas.su>  Mon, 29 Nov 2021 14:09:24 +0500
+
+oasterisk (0.9.14-r718) unstable; urgency=medium
+
+  Исправлена работа на старых версиях обозревателей
+
+ -- Ivan Batalin <director@oas.su>  Fri, 15 May 2020 09:41:52 +0500
+
+oasterisk (0.9.14) unstable; urgency=medium
+
+  * Завершение рефакторинга ядра на уровне моделей
+
+ -- Ivan Batalin <director@oas.su>  Sun, 10 May 2020 20:44:12 +0500
+
 oasterisk (0.9.7-r356) unstable; urgency=medium
 
   * Added DAHDI seczones support in altgroups

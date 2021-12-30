@@ -1,26 +1,17 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\slin;
+class slinCodec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['sln'])&&$modules['format']['sln']['loaded'];
+    $result &= self::checkModule('format', 'sln', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => '16 bit Signed Linear PCM', "class" => 'slin', "codec" => new self());
+    $result = (object) array("title" => '16 bit Signed Linear PCM', "name" => 'slin');
     return $result;
   }
 

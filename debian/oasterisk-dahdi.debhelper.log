@@ -11,8 +11,8 @@ dh_compress
 dh_fixperms
 dh_missing
 dh_installdeb
-override_dh_gencontrol dh_gencontrol
+dh_gencontrol
 dh_gencontrol
 dh_md5sums
-override_dh_builddeb dh_builddeb
+dh_builddeb
 dh_builddeb

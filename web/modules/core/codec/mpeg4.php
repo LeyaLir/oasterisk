@@ -1,26 +1,17 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\mpeg4;
+class mpeg4Codec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['mpeg4'])&&$modules['format']['mpeg4']['loaded'];
+    $result &= self::checkModule('format', 'mpeg4', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => 'MPEG4 video', "class" => 'mpeg4', "codec" => new self());
+    $result = (object) array("title" => 'MPEG4 video', "name" => 'mpeg4');
     return $result;
   }
 

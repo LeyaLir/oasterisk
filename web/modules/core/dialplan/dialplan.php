@@ -1,106 +1,113 @@
 <?php
 
-use Piwik\Ini\ExtenReader;
+namespace core;
 
-namespace core\dialplan\dialplan;
+class Dialplan extends Module implements \JSONInterface {
 
-class Module {
+  private $ini;
 
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/dialplan');
-    return $result;
+  public function __construct() {
+    parent::__construct();
+    $this->ini = new \INIProcessor('/etc/asterisk/extensions.conf');
+  }
+  
+  public function reloadConfig() {
+    $this->ami->send_request('Command', array('Command' => 'dialplan reload'));
   }
 
-  public function check($write = false) {
-    return true;
-  }
-
-  public static function reloadConfig() {
-    global $ami;
-    $ami->send_request('Command', array('Command' => 'dialplan reload'));
-  }
-
-  public static function _getContexts() {
+  public function getContexts() {
     $list = array();
-    $reader = new \Piwik\Ini\ExtenReader();
-    $data = $reader->readFile('/etc/asterisk/extensions.conf');
-    $comments = $reader->readComments('/etc/asterisk/extensions.conf');
-    foreach($data as $k => $v) {
+    foreach($this->ini as $k => $v) {
       if(($k!='general')&&($k!='globals')) {
-        $ctx['id'] = $k;
-        $ctx['title'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
-        $ctx['text'] = $ctx['title'];
-        if(checkEffectivePriv('dialplan_context', $k, 'dialplan_reader')) $list[]=$ctx;
+        $ctx = new \stdClass();
+        $ctx->id = $k;
+        $ctx->title = empty($v->getComment())?$k:$v->getComment();
+        $ctx->text = $ctx->title;
+        if(self::checkEffectivePriv('dialplan_context', $k, 'dialplan_reader')) $list[]=$ctx;
       }
     }
     return $list;
   }
 
-  public function getContexts() {
-    return self::_getContexts();
-  }
-
-  public static function _getContext($context) {
-    $reader = new \Piwik\Ini\ExtenReader();
-    $data = $reader->readFile('/etc/asterisk/extensions.conf');
-    $comments = $reader->readComments('/etc/asterisk/extensions.conf');
-    if(isset($data[$context])) {
-      if(isset($data[$context]['@templates'])) unset($data[$context]['@templates']);
-      return array('id' => $context,
-       'title' => isset($comments[$context][';title'])?$comments[$context][';title']:$context,
-       'extents' => $data[$context]);
+  public function getContext($context) {
+    if(isset($this->ini->$context)) {
+      $contextdata = new \stdClass();
+      foreach($this->ini->$context as $exten => $value) {
+        if($value instanceof \INIPropertyExten) {
+          $actiondata = array();
+          $actions = $value->getValue();
+          foreach($actions as $prio => $action) {
+            $actiondata[$prio] = (object) array('synonym' => $action->getAlias(), 'value' => (string) $action, 'title' => ($action->getComment()?$action->getComment():$exten));
+          }
+          $contextdata->$exten = $actiondata;
+        }
+      }
+      $result = (object) array('id' => $context,
+       'title' => empty($this->ini->$context->getComment())?$context:$this->ini->$context->getComment(),
+       'extents' => $contextdata);
+      return $result;
     }
     return null;
   }
 
-  public function getContext($context) {
-    return self::_getContext($context);
-  }
-
-  public static function _saveContext($oldcontext,$context,$title,$extensions) {
-    $result = false;
-    $reader = new \Piwik\Ini\ExtenReader();
-    $data = $reader->readFile('/etc/asterisk/extensions.conf');
-    $comments = $reader->readComments('/etc/asterisk/extensions.conf');
-    $writer = new \Piwik\Ini\ExtenWriter();
+  public function saveContext($oldcontext, $context, $title, $extensions) {
+    $result = new \stdClass();
     if(isset($oldcontext)&&($oldcontext!='')&&($oldcontext!=$context)) {
-      if(isset($data[$context])) {
-        $result['id']=';exists';
+      if(isset($this->ini->$context)) {
+        $result = self::returnError('danger', 'Контекст с таким именем уже существует');
         return $result;
       }
-      if(isset($data[$oldcontext]))
-        unset($data[$oldcontext]);
+      if(isset($this->ini->$oldcontext))
+        unset($this->ini->$oldcontext);
     }
     if((!isset($oldcontext))||$oldcontext=='') {
-      if(isset($data[$context])) {
-        $result['id']=';exists';
+      if(isset($this->ini->$context)) {
+        $result = self::returnError('danger', 'Контекст с таким именем уже существует');
         return $result;
       }
     }
+    if(isset($this->ini->$context)) unset($this->ini->$context);
     if(isset($extensions)) {
-      $data[$context]=$extensions;
+      foreach($extensions as $extension => $extendata) {
+        if(isset($this->ini->$context->$extension)) unset($this->ini->$context->$extension);
+        foreach($extendata as $prio => $data) {
+          $this->ini->$context->addField('exten', $extension.','.$prio.($data->synonym?('('.$data->synonym.')'):'').','.$data->value);
+          if(isset($data->title)&&($data->title!=$extension)) {
+            $actions = $this->ini->$context->$extension->getValue();
+            $actions[1]->setComment($data->title);
+          }
+        }
+      }
     } else {
-      if(isset($data[$context])) {
-        unset($data[$context]);
+      if(isset($this->ini->$context)) {
+        unset($this->ini->$context);
       }
     }
     if(isset($title)) {
-      $comments[$context][';title']=$title;
+      $this->ini->$context->setComment($title);
     }
-    $writer->comments=$comments;
-    $result=file_put_contents('/etc/asterisk/extensions.conf', $writer->writeToString($data))?true:false;
-    if($result) self::reloadConfig();
+    $this->ini->save();
+    $this->reloadConfig();
+    $result = self::returnSuccess('Контекст успешно сохранен');
     return $result;
   }
 
-  public function saveContext($oldcontext,$context,$title,$extensions) {
-    return self::_saveContext($oldcontext,$context,$title,$extensions);
+  public function removeContext($context) {
+    $result = new \stdClass();
+    if(!isset($this->ini->$context)) {
+      $result = self::returnError('danger', 'Контекста с таким именем не существует');
+      return $result;
+    }
+    if(isset($this->ini->$context)) unset($this->ini->$context);
+    $this->ini->save();
+    $this->reloadConfig();
+    $result = self::returnSuccess('Контекст успешно удален');
+    return $result;
   }
 
-  public static function _getApplications() {
-    global $ami;
+  public function getApplications() {
     $result = array();
-    $applist=$ami->Command('core show applications');
+    $applist=$this->ami->Command('core show applications');
     if(is_array($applist)) {
       if(isset($applist['data'])) $applist=$applist['data'];
       else return $result;
@@ -114,14 +121,9 @@ class Module {
     return $result;
   }
 
-  public function getApplications() {
-    return self::_getApplications();
-  }
-
-  public static function _getFunctions() {
-    global $ami;
+  public function getFunctions() {
     $result = array();
-    $funclist=$ami->Command('core show functions');
+    $funclist=$this->ami->Command('core show functions');
     if(is_array($funclist)) {
       if(isset($funclist['data'])) $funclist=$funclist['data'];
       else return $result;
@@ -142,11 +144,7 @@ class Module {
     return $result;
   }
 
-  public function getFunctions() {
-    return self::_getFunctions();
-  }
-
-  public static function fillParams($params, &$attributes, $parent=null) {
+  public function fillParams($params, &$attributes, $parent=null) {
     foreach($params as $param) {
        if(isset($param['paramsleft'])) {
          foreach($param['paramsleft'] as $paramleft) {
@@ -171,13 +169,13 @@ class Module {
          if(isset($param['sep'])) $attributes[$param['param']]['sep']=$param['sep'];
          if(isset($param['sepleft'])) $attributes[$param['param']]['sepleft']=$param['sepleft'];
          if(isset($param['optional'])) $attributes[$param['param']]['optional']=$param['optional'];
-         if(isset($param['paramsleft'])) self::fillParams($param['paramsleft'], $attributes, $param['param']);
-         if(isset($param['params'])) self::fillParams($param['params'], $attributes, $param['param']);
+         if(isset($param['paramsleft'])) $this->fillParams($param['paramsleft'], $attributes, $param['param']);
+         if(isset($param['params'])) $this->fillParams($param['params'], $attributes, $param['param']);
        }
     }
   }
 
-  public static function expandParams($params,&$index = null) {
+  public function expandParams($params,&$index = null) {
     $result=array();
     $sep=null;
     $leftsep=null;
@@ -222,7 +220,7 @@ class Module {
           $entry['sepleft']=$leftsep;
           $entry['sep']=$sep;
         }
-        $subarr=self::expandParams($params,$i);
+        $subarr=$this->expandParams($params,$i);
         foreach($subarr as $k => $v) {
           $subarr[$k]['optional']=true;
         }
@@ -272,7 +270,7 @@ class Module {
     return $result;
   }
 
-  public static function parseAppInfo($appinfo) {
+  public function parseAppInfo($appinfo) {
     $result=array();
     $result['params'] = array();
     $result['synopsis'] = '';
@@ -363,10 +361,10 @@ class Module {
       $result['seealso'][$k]=trim($v);
     }
     preg_match('/^([A-Za-z]+)\((.*)\)$/',$result['syntax'],$match);
-    $match=self::expandParams($match[2]);
+    $match=$this->expandParams($match[2]);
     $tmpattr=$result['params'];
     $result['params']=array();
-    self::fillParams($match,$result['params']);
+    $this->fillParams($match,$result['params']);
     foreach($tmpattr as $attr => $value) {
       if(isset($value['description'])) $result['params'][$attr]['description']=$value['description'];
       if(isset($value['options'])) $result['params'][$attr]['options']=$value['options'];
@@ -374,68 +372,58 @@ class Module {
     return $result;
   }
 
-  public static function _getApplication($appname) {
-    global $ami;
+  public function getApplication($appname) {
     $appname=mb_strtolower($appname);
-    $appmodule=getModuleByNameSpace('dialplan/applications/'.$appname);
+    $appmodule=getModulesByClass("dialplan\\${appname}Application");
     if($appmodule) {
       $result=$appmodule->getApplication();
     } else {
       $result = array();
-      $appinfo=$ami->Command('core show application '.$appname);
+      $appinfo=$this->ami->Command('core show application '.$appname);
       if(is_array($appinfo)) {
         if(isset($appinfo['data'])) $appinfo=$appinfo['data'];
         else return $result;
       }
       $appinfo=explode("\n",$appinfo);
-      $result=self::parseAppInfo($appinfo);
+      $result=$this->parseAppInfo($appinfo);
       if(!isset($result['name'])) $result['name']=$appname;
     }
     return $result;
   }
 
-  public function getApplication($appname) {
-    return self::_getApplication($appname);
-  }
-
-  public static function _getFunction($funcname) {
-    global $ami;
+  public function getFunction($funcname) {
     $funcname=mb_strtoupper($funcname);
-    $funcmodule=getModuleByNameSpace('dialplan/functions/'.$funcname);
+    $funcmodule=getModulesByClass("dialplan\${funcname}Function");
     if($funcmodule) {
       $result=$funcmodule->getFunction();
     } else {
       $result = array();
-      $funcinfo=$ami->Command('core show function '.$funcname);
+      $funcinfo=$this->ami->Command('core show function '.$funcname);
       if(is_array($funcinfo)) {
         if(isset($funcinfo['data'])) $funcinfo=$funcinfo['data'];
         else return $result;
       }
       $funcinfo=explode("\n",$funcinfo);
-      $result=self::parseAppInfo($funcinfo);
+      $result=$this->parseAppInfo($funcinfo);
       if(!isset($result['name'])) $result['name']=$funcname;
     }
     return $result;
   }
 
-  public function getFunction($funcname) {
-    return self::_getFunction($funcname);
-  }
-  
-  public function json() {
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $result = new \stdClass();
+    switch($request) {
       case "context-list": {
-        $result['contexts']=self::_getContexts();
+        $result = self::returnResult($this->getContexts());
       } break;
       case "context-get": {
-        $result['context']=self::_getContext($_POST['context']);
+        $result = self::returnResult($this->getContext($request_data->context));
       } break;
       case "context-set": {
-        $oldcontext=isset($_POST['oldcontext'])?$_POST['oldcontext']:null;
-        $context=isset($_POST['context'])?$_POST['context']:null;
-        $title=isset($_POST['title'])?$_POST['title']:null;
-        $extents=isset($_POST['extents'])?json_decode($_POST['extents']):null;
+        $oldcontext=isset($request_data->oldcontext)?$request_data->oldcontext:null;
+        $context=isset($request_data->context)?$request_data->context:null;
+        $title=isset($request_data->title)?$request_data->title:null;
+        $extents=isset($request_data->extents)?json_decode($request_data->extents):null;
         if($extents!=null) {
           $tmpextents = array();
           foreach($extents as $exten => $extendata) {
@@ -445,26 +433,25 @@ class Module {
           }
           $extents=$tmpextents;
         }
-        $result['success']=self::_saveContext($oldcontext,$context,$title,$extents);
+        $result = self::returnResult($this->saveContext($oldcontext,$context,$title,$extents));
       } break;
       case "application-list": {
-        $result['applications']=self::_getApplications();
+        $result = self::returnResult($this->getApplications());
       } break;
       case "application-get": {
-        $result['application']=self::_getApplication($_POST['application']);
+        $result = self::returnResult($this->getApplication($request_data->application));
       } break;
       case "function-list": {
-        $result['functions']=self::_getFunctions();
+        $result = self::returnResult($this->getFunctions());
       } break;
       case "function-get": {
-        $result['function']=self::_getFunction($_POST['function']);
+        $result = self::returnResult($this->getFunction($request_data->function));
       } break;
     }
     return $result;
   }
 
   public function scripts() {
-    global $location;
     ?>
     var applications = null;
     var functions = null;
@@ -487,9 +474,9 @@ class Module {
       load(acontext, aonloaded) {
         if(acontext) {
           var ctx=this;
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json=context-get', dataType: 'json', data:{context: acontext}}).done(function(data) {
+          sendRequest('context-get', {context: acontext}).success(function(data) {
             ctx.context=acontext;
-            ctx.setValue(data.context);
+            ctx.setValue(data);
             if(typeof aonloaded == 'function') aonloaded(data);
           });
         }
@@ -565,7 +552,6 @@ class Module {
         if(typeof entryname != 'undefined') {
           entryExten.value=entryname;
         }
-
         var wentry=new widgets.exten(entryData);
         if(typeof entrydata != 'undefined') {
           await wentry.setValueAsync(entrydata);
@@ -775,18 +761,16 @@ class Module {
       }
       async loadApplication(appname) {
         return new Promise((resolve, reject) => {
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json=application-get', dataType: 'json', data:{application: appname}}).done(function(data) {
-            if(typeof data.application != 'undefined') {
+          sendRequest('application-get', {application: appname}).success(function(data) {
+            if(typeof data != 'undefined') {
               var i=0;
-              for(let param in data.application.params) {
-                data.application.params[param].position=i;
+              for(let param in data.params) {
+                data.params[param].position=i;
                 i++;
               }
-              applications[appname].info=data.application;
+              applications[appname].info=data;
             }
             resolve();
-          }).fail(function() {
-            reject(new Error('Невозможно выполнить запрос метеданных приложения'));
           });
         });
       }
@@ -810,13 +794,13 @@ class Module {
       }
       loadApplications() {
         return new Promise((resolve, reject) => {
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json=application-list', dataType: 'json', data:{}}).done(function(data) {
+          sendRequest('application-list').success(function(data) {
             applications={};
-            for(let app in data.applications) {
-              applications[app.toLowerCase()]={title: app, alt: data.applications[app], info: null};
+            for(let app in data) {
+              applications[app.toLowerCase()]={title: app, alt: data[app], info: null};
             };
             resolve(applications);
-          }).fail(function() {
+          }).error(function() {
             applications={};
             resolve(applications);
           });

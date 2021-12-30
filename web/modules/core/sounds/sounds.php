@@ -1,19 +1,10 @@
 <?php
 
-namespace core\sounds\sounds;
+namespace core;
 
-class Module {
+class Sounds extends Module {
 
   private static $soundsdir = false;
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/sounds');
-    return $result;
-  }
-
-  public function check($write = false) {
-    return true;
-  }
 
   private static function getsoundsdir() {
     if(is_dir('/usr/share/asterisk/sounds')) return '/usr/share/asterisk/sounds';
@@ -39,9 +30,10 @@ class Module {
           }
         } else {
           if($file[0]!='.') {
-            $info = pathinfo($file);
-            if(in_array($info['extension'], ['gsm','wav','g729','g722','siren7','siren14','alaw','ulaw','sln16'])) {
-              $list[str_replace(self::$soundsdir.'/','',$dir . '/' . $info['filename'])]=true;
+            $extension = substr($file, strrpos($file, '.', 0)+1);
+            $filename = substr($file, 0, strrpos($file, '.', 0));
+            if(isset($extension)&&in_array($extension, ['gsm','wav','g729','g722','siren7','siren14','alaw','ulaw','sln16'])) {
+              $list[str_replace(self::$soundsdir.'/','',$dir . '/' . $filename)]=true;
             }
           }
         }
@@ -51,16 +43,35 @@ class Module {
     return $list;
   }
 
-  private static function getmaindir() {
-    return self::getsoundsdir();
+  public function getLanguages() {
+    $list = array();
+    if(self::$soundsdir = self::getsoundsdir()) {
+      $list = array();
+      if($dh = opendir(self::$soundsdir)) {
+        while(($file = readdir($dh)) !== false) {
+          if(is_dir(self::$soundsdir . '/' . $file)) {
+            if($file[0]!='.') {
+              $list[] = $file;
+            }
+          }
+        }
+        closedir($dh);
+      }
+    }
+    ksort($list, SORT_STRING);
+    return $list;
   }
 
   public function get() {
-    $list = array();
-    if(self::$soundsdir = self::getsoundsdir()) {
-      $list = array_merge($list,self::getdir(self::$soundsdir));
+    $list = $this->cache->get('sounds');
+    if(!(is_array($list)&&(count($list)>0))) {
+      $list = array();
+      if(self::$soundsdir = self::getsoundsdir()) {
+        $list = array_merge($list, self::getdir(self::$soundsdir));
+      }
+      ksort($list, SORT_STRING);
+      $this->cache->set('sounds', $list, 3600);
     }
-    ksort($list, SORT_STRING);
     return $list;
   }
 

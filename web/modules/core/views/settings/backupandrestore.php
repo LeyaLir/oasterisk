@@ -1,10 +1,8 @@
 <?php
 
-namespace core\views\settings\backupandrestore;
+namespace core;
 
-use Piwik\Ini\IniReader;
-
-class Module {
+class BackupAndRestoreSettings extends ViewModule {
 
   private static $versions = array(
     '0.9' => array(__CLASS__, 'restore_09'),
@@ -14,35 +12,33 @@ class Module {
   private static $asteriskdb = null;
 
   protected static function init() {
+    global $_CACHE;
     if((self::$asterisketc==null)||(self::$asteriskdb==null)) {
-      global $cache;
-      self::$asterisketc=$cache->get('asterisketc');
-      self::$asteriskdb=$cache->get('asteriskdb');
+      self::$asterisketc=$_CACHE->get('asterisketc');
+      self::$asteriskdb=$_CACHE->get('asteriskdb');
       if((!self::$asterisketc)||(!self::$asteriskdb)) {
-        $reader = new IniReader();
-        $data = $reader->readFile('/etc/asterisk/asterisk.conf');
-        if(isset($data['directories']['astetcdir'])) self::$asterisketc=$data['directories']['astetcdir'];
-        if(isset($data['directories']['astdbdir'])) self::$asteriskdb=$data['directories']['astdbdir'];
-        $cache->set('asterisketc',self::$asterisketc,60);
-        $cache->set('asteriskdb',self::$asteriskdb,60);
+        $data = new \INIProcessor('/etc/asterisk/asterisk.conf');
+        if(isset($data->directories->astetcdir)) self::$asterisketc=(string) $data->directories->astetcdir;
+        if(isset($data->directories->astdbdir)) self::$asteriskdb=(string) $data->directories->astdbdir;
+        $_CACHE->set('asterisketc',self::$asterisketc,60);
+        $_CACHE->set('asteriskdb',self::$asteriskdb,60);
       }
     }
   }
 
-  public function register() {
-    $result = array("path" => 'settings/backupandrestore', "menu" => array("Резервные копии", 13, "oi oi-collapse-down"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'settings/backupandrestore';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return (object) array('name' => 'Резервные копии', 'prio' => 13, 'icon' => 'oi oi-collapse-down');
+  }
+
+  public static function check() {
     $result = true;
-    $result &= in_array('settings_reader', $permissions['privs']);
-    $result &= in_array('dialplan_reader', $permissions['privs']);
-    $result &= in_array('security_reader', $permissions['privs']);
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('settings_reader');
+    $result &= self::checkPriv('dialplan_reader');
+    $result &= self::checkPriv('security_reader');
     return $result;
   }
 
@@ -63,7 +59,7 @@ class Module {
           fclose($fd);
           try {
             $data = new \SimpleXMLElement($contents);
-          } catch(Exception $e) {
+          } catch(\Exception $e) {
             $data = false;
           }
         }
@@ -71,7 +67,7 @@ class Module {
     } else {
       try {
         $data = new \SimpleXMLElement($source);
-      } catch(Exception $e) {
+      } catch(\Exception $e) {
         $data = false;
       }
     }
@@ -155,7 +151,7 @@ class Module {
     if(unlink($tmpdir)&mkdir($tmpdir, 0770)) {
       mkdir($tmpdir.'/config', 0770);
       mkdir($tmpdir.'/db', 0770);
-      self::copyDirectory(self::$asterisketc,$tmpdir.'/config');
+      self::copyDirectory(self::$asterisketc, $tmpdir.'/config');
       copy(self::$asteriskdb.'/astdb.sqlite3',$tmpdir.'/db/astdb.sqlite3');
       $zip = new \ZipArchive();
       $dt = new \DateTime();
@@ -176,8 +172,6 @@ class Module {
                 $zip->addFromString(str_replace($tmpdir . '/', '', $file), file_get_contents($file));
             }
           }
-        } else if(is_file($source) === true) {
-          $zip->addFromString(basename($tmpdir), file_get_contents($source));
         }
         $zip->addFromString('manifest.xml',self::new_metadata($name));
         $result = true;
@@ -189,27 +183,25 @@ class Module {
   }
 
   private static function backupcmp(&$a, &$b) {
-    return strcmp($a['time'],$b['time']);
+    return strcmp($a->time, $b->time);
   }
 
-  public function json() {
+  public function json(string $request, \stdClass $request_data) {
     self::init();
-    global $permissions;
-    global $cache;
-    $result = array();
-    switch($_GET['json']) {
+    $result = new \stdClass();
+    switch($request) {
       case "upload": {
-        $result['code']=1;
-        if(isset($_POST['data'])) {
-          $result['code']=2;
+        $result = self::returnError('warning','Не передан файл резервной копии');
+        if(isset($request_data->data)) {
+          $result= self::returnError('warning','Невозможно сохранить файл резервной копии');
           $tmpfile = tempnam(sys_get_temp_dir(), 'OTK');
-          if(unlink($tmpfile)&&(file_put_contents($tmpfile,base64_decode(substr($_POST['data'],strpos($_POST['data'],',')+1)))!==FALSE)) {
-            $result['code']=3;
+          if(unlink($tmpfile)&&(file_put_contents($tmpfile,base64_decode(substr($request_data->data, strpos($request_data->data, ',')+1)))!==FALSE)) {
+            $result= self::returnError('warning','Файл не является файлом резервной копии');
             $metadata=self::get_metadata($tmpfile);
             if($metadata) {
-              $result['code']=4;
+              $result= self::returnError('warning','Версия формата резервной копии не поддерживается, обновите OAS´terisk');
               if(isset(self::$versions[(string)$metadata->version])) {
-                $result['code']=5;
+                $result= self::returnError('warning','Невозможно получить дату резервной копии');
                 try {
                   $dt = \DateTime::createFromFormat(\DateTime::ISO8601,(string)$metadata->date);
                   if($dt===FALSE) {
@@ -221,7 +213,7 @@ class Module {
                   $destination=$_SERVER['DOCUMENT_ROOT'].'/../backups/'.$dt->format('YmdHis').'.zip';
                 }
                 if(copy($tmpfile,$destination)) {
-                  $result['code']=0;
+                  $result= self::returnSuccess('Резервная копия успешно загружена');
                   touch($destination,$dt->getTimestamp());
                 }
               }
@@ -231,32 +223,29 @@ class Module {
         }
       } break;
       case "remove": {
-        if(isset($_GET['codename'])&&in_array('security_writer', $permissions['privs'])&&in_array('settings_writer', $permissions['privs'])&&in_array('dialplan_writer', $permissions['privs'])) {
-          $result['status'] = 'Fail';
-          if(file_exists($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$_GET['codename'].'.zip')) {
-             unlink($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$_GET['codename'].'.zip');
-             $result['status'] = 'Success';
+        if(isset($request_data->codename)&&self::checkPriv('security_writer')&&self::checkPriv('settings_writer')&&self::checkPriv('dialplan_writer')) {
+          $result = self::returnError('danger', 'Не удалось удалить файл резервной копии');
+          if(file_exists($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$request_data->codename.'.zip')) {
+             unlink($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$request_data->codename.'.zip');
+             $result = self::returnSuccess('Файл резервной копии удален');
           }
         }
       } break;
       case "restore": {
-        $result['status'] = 'Fail';
-        $result['code'] = 500;
-        if(isset($_GET['codename'])&&in_array('security_writer', $permissions['privs'])&&in_array('settings_writer', $permissions['privs'])&&in_array('dialplan_writer', $permissions['privs'])) {
-          if(file_exists($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$_GET['codename'].'.zip')) {
-            $metadata = self::get_metadata($_GET['codename'].'.zip');
+        $result =self::returnError('danger', 'Не удалось востановить резервную копию');
+        if(isset($request_data->codename)&&self::checkPriv('security_writer')&&self::checkPriv('settings_writer')&&self::checkPriv('dialplan_writer')) {
+          if(file_exists($_SERVER['DOCUMENT_ROOT'].'/../backups/'.$request_data->codename.'.zip')) {
+            $metadata = self::get_metadata($request_data->codename.'.zip');
             if($metadata) {
               if(isset(self::$versions[(string)$metadata->version])) {
-                if(self::$versions[(string)$metadata->version]($_GET['codename'].'.zip')) {
-                  global $ami;
+                if(self::$versions[(string)$metadata->version]($request_data->codename.'.zip')) {
                   try {
-                    $ami->send_request('Command', array('Command' => 'core restart gracefully'));
+                    $this->ami->send_request('Command', array('Command' => 'core restart gracefully'));
                   } catch(\Exception $e) {
                     ;
                   }
-                  $cache->delete('modules');
-                  $result['status'] = 'Success';
-                  $result['code'] = 0;
+                  $this->cache->delete('modules');
+                  $result = self::returnSuccess('Резервная копия успешно восстановлена');
                 }
               }
             }
@@ -264,15 +253,13 @@ class Module {
         }
       } break;
       case "create": {
-        if(isset($_GET['codename'])) {
-          $ret = self::createBackup($_GET['codename']);
+        if(isset($request_data->codename)) {
+          $ret = self::createBackup($request_data->codename);
           if ($ret !== true) {
-            $result['status'] = 'Fail';
-            $result['code'] = $ret;
-            error_log(sprintf('Failed with %d', $result['code']));
+            $result = self::returnError('danger', 'Невозможно создать резервную копию');
+            error_log(sprintf('Failed with %d', $ret));
           } else {
-            $result['status'] = 'Success';
-            $result['code'] = 0;
+            $result = self::returnSuccess('Резервная копия создана успешно');
           }
         }
       } break;
@@ -284,10 +271,10 @@ class Module {
             while(($file = readdir($dh)) !== false) {
               $metadata = self::get_metadata($file);
               if($metadata) {
-                $info = array();
-                $info['codename']=substr($file,0,-4);
-                $info['name']=(string)$metadata->title;
-                $info['time']=(string)$metadata->date;
+                $info = new \stdClass();
+                $info->codename=substr($file,0,-4);
+                $info->name=(string)$metadata->title;
+                $info->time=(string)$metadata->date;
                 $list[]=$info;
               }
             }
@@ -295,14 +282,13 @@ class Module {
           }
         }
         uasort($list, array(__CLASS__, 'backupcmp'));
-        $result['backups']=array_values($list);
+        $result = self::returnResult(array_values($list));
       } break;
     }
     return $result;
   }
 
   public function scripts() {
-    global $permissions;
     global $location;
     ?>
     <script>
@@ -310,20 +296,9 @@ class Module {
         var reader = new FileReader();
         reader.onloadend = function(evt) {
           if(evt.target.readyState == FileReader.DONE) {
-            $.ajax({type: "POST", url: '/<?=$location?>?json=upload', dataType: 'json', data: {data: evt.target.result}}).done(function(data) {
-              if(data.code>0) {
-                switch(data.code) {
-                  case 1: showalert('warning','Не передан файл резервной копии'); break;
-                  case 2: showalert('warning','Невозможно сохранить файл резервной копии'); break;
-                  case 3: showalert('warning','Файл не является файлом резервной копии'); break;
-                  case 4: showalert('warning','Версия формата резервной копии не поддерживается, обновите OAS´terisk'); break;
-                  case 5: showalert('warning','Невозможно получить дату резервной копии'); break;
-                  default: showalert('warning','Не удалось загрузить файл резервной копии');
-                }
-              } else {
-                showalert('success','Резервная копия успешно загружена');
-                loadBackups();
-              }
+            sendRequest('upload', {data: evt.target.result}).success(function(data) {
+              loadBackups();
+              return true;
             });
           }
         }
@@ -331,17 +306,17 @@ class Module {
       }
 
       function loadBackups() {
-        $.getJSON('/<?=$location?>',{json: 'list'}).done(function(data) {
+        sendRequest('list').success(function(data) {
           var backups=$('#backup-list').html('');
-          if(data.backups.length) {
+          if(data.length) {
             backups.append('<li class="list-group-item list-group-item-light">Резервные копии</li>');
-            for(var i = 0; i < data.backups.length; i++) {
+            for(var i = 0; i < data.length; i++) {
 <?php
-  if(in_array('security_writer', $permissions['privs'])&&in_array('settings_writer', $permissions['privs'])&&in_array('dialplan_writer', $permissions['privs'])) {
+  if(self::checkPriv('security_writer')&&self::checkPriv('settings_writer')&&self::checkPriv('dialplan_writer')) {
 ?>
-              backups.append('<li class="list-group-item list-group-item"><span class="badge badge-pill badge-secondary">'+getDateTime(new Date(data.backups[i].time))+'</span> '+data.backups[i].name+'<span class="btn-group right" style="top: 0.3rem;"><a href="/backups/'+data.backups[i].codename+'.zip" class="btn btn-primary">Скачать</a><button type="button" class="btn btn-warning" onClick="restoreConfig(\''+data.backups[i].codename+'\')">Восстановить</button><button type="button" class="btn btn-danger" onClick="deleteBackup(\''+data.backups[i].codename+'\')">Удалить</button></span</li>');
+              backups.append('<li class="list-group-item list-group-item"><span class="badge badge-pill badge-secondary">'+getDateTime(new Date(data[i].time))+'</span> '+data[i].name+'<span class="btn-group right" style="top: 0.3rem;"><a href="/backups/'+data[i].codename+'.zip" class="btn btn-primary">Скачать</a><button type="button" class="btn btn-warning" onClick="restoreConfig(\''+data[i].codename+'\')">Восстановить</button><button type="button" class="btn btn-danger" onClick="deleteBackup(\''+data[i].codename+'\')">Удалить</button></span</li>');
 <?php } else { ?>
-              backups.append('<li class="list-group-item list-group-item"><span class="badge badge-pill badge-secondary">'+getDateTime(new Date(data.backups[i].time))+'</span> '+data.backups[i].name+'<span class="btn-group right" style="top: 0.3rem;"><a href="/backups/'+data.backups[i].codename+'.zip" class="btn btn-primary">Скачать</a></span</li>');
+              backups.append('<li class="list-group-item list-group-item"><span class="badge badge-pill badge-secondary">'+getDateTime(new Date(data[i].time))+'</span> '+data[i].name+'<span class="btn-group right" style="top: 0.3rem;"><a href="/backups/'+data[i].codename+'.zip" class="btn btn-primary">Скачать</a></span</li>');
 <?php } ?>
             }
           } else {
@@ -353,12 +328,9 @@ class Module {
       function deleteBackup(name) {
         showdialog('Удалить резервную копию','Вы уверены что хотите удалить резервную копию?','error',['Yes','No'], function(result) { 
           if(result=='Yes') {
-            $.getJSON('/<?=$location?>',{json: 'remove', codename: name}).done(function(data) {
-              if(data.status=='Success') {
-                loadBackups();
-              } else {
-                showalert('danger','Не удается удалить резервную копию');
-              }
+            sendRequest('remove', {codename: name}).success(function(data) {
+              loadBackups();
+              return true;
             });
           }
         });
@@ -367,13 +339,9 @@ class Module {
       function restoreConfig(name) {
         showdialog('Заменить конфигурацию','Вы уверены что хотите заменить текущую конфигурацию из файла резервной копии?','warning',['Yes','No'], function(result) { 
           if(result=='Yes') {
-            $.getJSON('/<?=$location?>',{json: 'restore', codename: name}).done(function(data) {
-              if(data.status=='Success') {
-                showalert('success','Резервная копия успешно восстановлена');
-                loadBackups();
-              } else {
-                showalert('danger','Не удается восстановить конфигурацию из резервной копии');
-              }
+            sendRequest('restore', {codename: name}).success(function(data) {
+              loadBackups();
+              return true;
             });
           }
         });
@@ -387,13 +355,9 @@ class Module {
           var codename = dialog.find('#codename');
           if(codename.get(0).checkValidity()) {
             dialog.modal('hide');
-            $.getJSON('/<?=$location?>',{json: 'create', codename: codename.val()}).done(function(data) {
-              if(data.status=='Success') {
-                showalert('success','Резервная копия успешно создана');
-                loadBackups();
-              } else {
-                showalert('danger','Не удается создать резервную копию');
-              }
+            sendRequest('create', {codename: codename.val()}).success(function(data) {
+              loadBackups();
+              return true;
             });
           } else {
             showalert('warning','Не корректное имя резервной копии');
@@ -409,7 +373,6 @@ class Module {
   }
 
   public function render() {
-    global $permissions;
     ?>
          <div class="modal fade" id="backup-dialog" tabindex="-1" role="dialog" aria-hidden="true">
            <div class="modal-dialog" role="document">

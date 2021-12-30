@@ -1,21 +1,20 @@
 <?php
 
-namespace core\views\modules;
+namespace core;
 
-class Module {
+class ModulesManage extends ViewModule {
 
-  public function register() {
-    $result = array("path" => 'manage/modules', "menu" => array("Управление модулями", 10, "oi oi-puzzle-piece"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'manage/modules';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return (object) array('name' => 'Управление модулями', 'prio' => 10, 'icon' => 'oi oi-puzzle-piece');
+  }
+
+  public static function check($write = false) {
     $result = true;
-    $result &= in_array('system_info', $permissions['privs']);
-//    $result &= isset($modules['codec']['adpcm'])&&$modules['codec']['adpcm']['loaded'];
-    $result &= checkLicense('oasterisk-core');
+    $result &= self::checkPriv('system_info');
     return $result;
   }
 
@@ -31,55 +30,61 @@ class Module {
     return $prefix.$parts[1].'.so';
   }
 
-  public function json() {
-    global $permissions;
-    global $modules;
-    global $cache;
-    global $ami;
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $result = new \stdClass();
+    $return = new \stdClass();
+    switch($request) {
+      case "desc": {
+        $result = self::returnResult(\core\ModulesSettings::_getModuleDesc());
+      } break;
       case "list": {
-        $result['modules']['pbx']=$modules['pbx'];
-        $result['modules']['channel']=$modules['channel'];
-        $result['modules']['codec']=$modules['codec'];
-        $result['modules']['format']=$modules['format'];
-        $result['modules']['cdr']=$modules['cdr'];
-        $result['modules']['cel']=$modules['cel'];
-        $result['modules']['bridge']=$modules['bridge'];
-        $result['modules']['resource']=$modules['resource'];
-        $result['modules']['application']=$modules['application'];
-        $result['modules']['function']=$modules['function'];
-        $modulesettings = getModuleByNameSpace('settings/modules');
-        $result['description']=$modulesettings->getModuleDesc();
+        $modules = self::getAsteriskModules();
+        $return->pbx=$modules->pbx;
+        $return->channel=$modules->channel;
+        $return->codec=$modules->codec;
+        $return->format=$modules->format;
+        $return->cdr=$modules->cdr;
+        $return->cel=$modules->cel;
+        $return->bridge=$modules->bridge;
+        $return->resource=$modules->resource;
+        $return->application=$modules->application;
+        $return->function=$modules->function;
+        $result = self::returnResult($return);
       } break;
       case "load": {
-        if(isset($_POST['module'])&&in_array('system_control', $permissions['privs'])) {
-          $result['success']=false;
-          $modulename=self::normalizeName($_POST['module']);
-          $loadstate=$ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'load'));
-          $result['success']=($loadstate['Response']=='Success');
-          $result['message']=$loadstate['Message'];
-          if($result['success']) $cache->delete('modules');
+        if(isset($request_data->module)&&self::checkPriv('system_control')) {
+          $modulename=self::normalizeName($request_data->module);
+          $loadstate=$this->ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'load'));
+          if($loadstate['Response']=='Success') {
+            $result = self::returnSuccess('Модуль успешно загружен');
+            $this->cache->delete('modules');
+          } else {
+            $result = self::returnError('danger', 'Не удалось загрузить модуль: '.$loadstate['Message']);
+          }
         }
       } break;
       case "unload": {
-        if(isset($_POST['module'])&&in_array('system_control', $permissions['privs'])) {
-          $result['success']=false;
-          $modulename=self::normalizeName($_POST['module']);
-          $loadstate=$ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'unload'));
-          $result['success']=($loadstate['Response']=='Success');
-          $result['message']=$loadstate['Message'];
-          if($result['success']) $cache->delete('modules');
+        if(isset($request_data->module)&&self::checkPriv('system_control')) {
+          $modulename=self::normalizeName($request_data->module);
+          $loadstate=$this->ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'unload'));
+          if($loadstate['Response']=='Success') {
+            $result = self::returnSuccess('Модуль успешно выгружен');
+            $this->cache->delete('modules');
+          } else {
+            $result = self::returnError('danger', 'Не удалось выгрузить модуль: '.$loadstate['Message']);
+          }
         }
       } break;
       case "reload": {
-        if(isset($_POST['module'])&&in_array('system_control', $permissions['privs'])) {
-          $result['success']=false;
-          $modulename=self::normalizeName($_POST['module']);
-          $loadstate=$ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'reload'));
-          $result['success']=($loadstate['Response']=='Success');
-          $result['message']=$loadstate['Message'];
-          if($result['success']) $cache->delete('modules');
+        if(isset($request_data->module)&&self::checkPriv('system_control')) {
+          $modulename=self::normalizeName($request_data->module);
+          $loadstate=$this->ami->send_request('ModuleLoad',array('Module' => $modulename, 'LoadType' => 'reload'));
+          if($loadstate['Response']=='Success') {
+            $result = self::returnSuccess('Модуль успешно перезагружен');
+            $this->cache->delete('modules');
+          } else {
+            $result = self::returnError('danger', 'Не удалось перезагрузить модуль: '.$loadstate['Message']);
+          }
         }
       } break;
     }
@@ -87,8 +92,6 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
-    global $location;
     ?>
     <script>
       function mapSection(section) {
@@ -107,7 +110,9 @@ class Module {
         }
       }
 
-      function mapModule(section, name, desc) {
+      var desc = null;
+
+      function mapModule(section, name) {
         var result=name;
         if(typeof desc[section] != 'undefined') {
           if(typeof desc[section][name] != 'undefined') {
@@ -117,25 +122,31 @@ class Module {
         return result;
       }
 
+      function updateDescriptions() {
+        sendRequest('desc').success(function(data) {
+          desc = data;
+        });
+      }
+
       function updateModules() {
-        $.getJSON('/<?=$location?>',{json: 'list'}).done(function(data) {
+        sendRequest('list').success(function(data) {
           $('#module-list').html('');
           var modules=$('<ul class="list-group d-inline-block cel-12 c-1 c-md-2 c-lg-3 c-xl-4 pr-3" id="confbridge-users-list"></ul>').appendTo($('#module-list'));
-          for(section in data.modules) {
+          for(section in data) {
             sectiontitle=mapSection(section);
             var section_list = $('<li class="list-group-item virtual d-inline-block w-100 pl-0 pr-0"><div class="group-header">'+sectiontitle+'</div><ul class="list-group col-12 pr-0"></ul></li>').appendTo(modules).find('ul');
-            for(module in data.modules[section]) {
-              var item=$('<li class="small list-group-item pt-1 pb-1 ml-3 mr-3" style="transition: background-color 0.5s ease;" id="module-'+section+'-'+module+'">'+mapModule(section, module, data.description)+'</li>').appendTo(section_list);
-              if(data.modules[section][module].loaded) {
+            for(module in data[section]) {
+              var item=$('<li class="small list-group-item pt-1 pb-1 ml-3 mr-3" style="transition: background-color 0.5s ease;" id="module-'+section+'-'+module+'">'+mapModule(section, module)+'</li>').appendTo(section_list);
+              if(data[section][module].loaded) {
                 item.addClass('list-group-item-success');
               } else {
                 item.addClass('list-group-item-danger');
               }
               var check=$('<div class="custom-control custom-checkbox float-right toggle small"><input type="checkbox" class="custom-control-input" id="'+section+'-'+module+'" onInput="event.preventDefault(); event.stopPropagation(); changeState(event.originalTarget); return false;"><label class="custom-control-label" for="'+section+'-'+module+'">&nbsp;</label><span class="bg"></span></div>').appendTo(item).find('input');
-              check.prop('checked',data.modules[section][module].loaded);
-<?php if(in_array('system_control', $permissions['privs'])) { ?>
+              check.prop('checked',data[section][module].loaded);
+<?php if(self::checkPriv('system_control')) { ?>
               var reload=$('<button class="btn btn-light btn-xs float-right" onClick="reloadModule(\''+section+'-'+module+'\')"><span class="oi oi-reload"></span></button>').appendTo(item);
-              if(!data.modules[section][module].loaded) reload.hide();
+              if(!data[section][module].loaded) reload.hide();
 <?php } else { ?>
               check.prop('disabled',true);
 <?php } ?>
@@ -145,42 +156,35 @@ class Module {
       }
 
       function loadModule(module) {
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=load', dataType: 'json', data:{module: module}}).done(function(data) {
-          if(data.success) {
-            showalert('success','Модуль успешно загружен');
-            var amodule=$('#module-'+module);
-            amodule.find('input').prop('checked',true);
-            amodule.find('button').show();
-            amodule.removeClass('list-group-item-danger').addClass('list-group-item-success');
-          } else {
-            $('#'+module).prop('checked',false);
-            showalert('danger','Не удалось загрузить модуль:<br>'+data.message);
-          }
+        sendRequest('load', {module: module}).success(function(data) {
+          var amodule=$('#module-'+module);
+          amodule.find('input').prop('checked',true);
+          amodule.find('button').show();
+          amodule.removeClass('list-group-item-danger').addClass('list-group-item-success');
+          return true;
+        }).error(function(e) {
+          $('#'+module).prop('checked',false);
+          return true;
         });
       }
 
       function unloadModule(module) {
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=unload', dataType: 'json', data:{module: module}}).done(function(data) {
-          if(data.success) {
-            showalert('success','Модуль успешно выгружен');
-            var amodule=$('#module-'+module);
-            amodule.find('input').prop('checked',false);
-            amodule.find('button').hide();
-            amodule.removeClass('list-group-item-success').addClass('list-group-item-danger');
-          } else {
-            $('#'+module).prop('checked',true);
-            showalert('danger','Не удалось выгрузить модуль:<br>'+data.message);
-          }
+        sendRequest('unload', {module: module}).success(function(data) {
+          var amodule=$('#module-'+module);
+          amodule.find('input').prop('checked',false);
+          amodule.find('button').hide();
+          amodule.removeClass('list-group-item-success').addClass('list-group-item-danger');
+          return true;
+        }).error(function(e) {
+          $('#'+module).prop('checked',true);
+          return true;
         });
       }
       function reloadModule(module) {
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=reload', dataType: 'json', data:{module: module}}).done(function(data) {
-          if(data.success) {
-            showalert('success','Конфигурация модуля успешно обновлена');
-            updateModules();
-          } else {
-            showalert('danger','Не удалось обновить конфигурацию модуля:<br>'+data.message);
-          }
+        sendRequest('reload', {module: module}).success(function(data) {
+          showalert('success','Конфигурация модуля успешно обновлена');
+          updateModules();
+          return true;
         });
       }
 
@@ -193,6 +197,7 @@ class Module {
       }
 
       $(function () {
+        updateDescriptions();
         updateModules();
         $('[data-toggle="tooltip"]').tooltip();
         $('[data-toggle="popover"]').popover();

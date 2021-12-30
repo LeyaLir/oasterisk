@@ -1,65 +1,18 @@
 <?php
 
-use Piwik\Ini\IniReader;
-use Piwik\Ini\IniWriter;
+namespace core;
 
-namespace core\codec\g723;
+class g723Codec extends Codec {
 
-class Module {
-
-  public function register() {
-    $result = array("path" => null, "menu" => null, "namespace" => 'core/codec');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
+  public static function check($write = false) {
     $result = true;
-    $result &= isset($modules['format']['g723'])&&$modules['format']['g723']['loaded'];
+    $result &= self::checkModule('format', 'g723', true);
     return $result;
   }
 
   public function info() {
-    $result = array("name" => 'G.723.1', "class" => 'g723', "codec" => new self());
+    $result = (object) array("title" => 'G.723.1', "name" => 'g723');
     return $result;
-  }
-
-  public function getProp() {
-    $props = array();
-    $reader = new \Piwik\Ini\IniReader();
-    $data = $reader->readFile('/etc/asterisk/codecs.conf');
-    $propinfo = array();
-    if(isset($data['g723'])) $propinfo = $data['g723'];
-    else if(isset($data['plc'])) $propinfo = $data['plc'];
-    foreach($propinfo as $k => $v) {
-      $props[] = array("id" => $k, "value" => $v);
-    }
-    return $props;
-  }
-
-  public function setProp($props) {
-    $reader = new \Piwik\Ini\IniReader();
-    $writer = new \Piwik\Ini\IniWriter();
-    try {
-      $data = $reader->readFile('/etc/asterisk/codecs.conf');
-    } catch(\Exception $e) {
-      $data = array();
-    }
-    try {
-      $writer->comments = $reader->readComments('/etc/asterisk/codecs.conf');
-    } catch(\Exception $e) {
-    }
-    if(isset($data['g723'])) $data['g723']=array();
-    foreach($props as $prop) {
-      $data['g723'][$prop['id']]=$prop['value'];
-    }
-    try {
-      umask(002);
-      $writer->writeToFile('/etc/asterisk/codecs.conf', $data);
-    } catch(\Exception $e) {
-      return false;
-    }
-    return true;
   }
 
   public function render() {

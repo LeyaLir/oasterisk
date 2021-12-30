@@ -1,234 +1,190 @@
 <?php
 
-use Piwik\Ini\ExtenReader;
+namespace confbridge;
 
-namespace confbridge\views\settings\roomprofiles\user;
+class UserSettings extends \core\ViewModule {
 
-class Module {
-
-  public static function getValue(&$array, $key, $default) {
-    if(isset($array[$key])) return $array[$key];
-    return $default;
+  public static function getLocation() {
+    return 'settings/roomprofiles/user';
   }
 
-  public static function setValue(&$array, $key, $value) {
-    if(isset($array[$key])&&($value==="")) unset($array[$key]);
-    if($value!=='') $array[$key] = $value;
-    if(count($array)==0) return false;
-    return true;
+  public static function getMenu() {
+    return (object) array('name' => 'Профили участников', 'prio' => 2, 'icon' => 'oi oi-person');
   }
 
-  public static function setSectionValue(&$array, $section, $key, $value) {
-    if(isset($array[$section])) {
-      if(!self::setValue($array[$section],$key,$value)&&(count($array[$section])==0)) unset($array[$section]);
-    }
-  }
-
-  public function register() {
-    $result = array("path" => 'settings/roomprofiles/user', "menu" => array('Профили участников', 2, "oi oi-person"), "namespace" => 'confbridge/roomprofile');
-    return $result;
-  }
-
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function check() {
     $result = true;
-    $result &= checkPriv('settings_reader');
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('settings_reader');
     return $result;
   }
 
-  public function info() {
-    $result = array("name" => 'Профили участников', "class" => 'user', "room" => new self(), "zoneclass" => 'confbridge_profile');
+  public static function getZoneInfo() {
+    $result = new \SecZoneInfo();
+    $result->zoneClass = 'confbridge_profile';
+    $result->getObjects = function () {
+                              $ini = new \INIProcessor('/etc/asterisk/confbridge.conf');
+                              $profiles=array();
+                              foreach($ini as $k => $v) {
+                                if(isset($v->type)&&($v->type=='user')) {
+                                  $profile=new \stdClass();
+                                  $profile->id = $k;
+                                  $profile->text = empty($v->getComment())?$k:$v->getComment();
+                                  $profile->admin = isset($v->admin)?$v->admin->getValue():false;
+                                  $profile->marked = isset($v->marked)?$v->marked->getValue():false;
+                                  $profiles[]=$profile;
+                                }
+                              }
+                              return $profiles;
+                            };
     return $result;
   }
 
-  public static function &_getObjects() {
-    $reader = new \Piwik\Ini\IniReader();
-    $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-    $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-    $profiles=array();
-    foreach($data as $k => $v) {
-      if(isset($v['type'])&&($v['type']=='user')) {
-        $profile=array();
-        $profile['id'] = $k;
-        $profile['text'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
-        $profile['admin'] = self::getValue($v, 'admin', false);;
-        $profile['marked'] = self::getValue($v, 'marked', false);
-        $profiles[]=$profile;
-      }
-    }
-    return $profiles;
+  public static function getObjects() {
+    $getObjects = self::getZoneInfo()->getObjects;
+    return $getObjects();
   }
 
-  public function getObjects() {
-    return self::_getObjects();
-  }
-
-  public function json() {
-    global $permissions;
-    $zonesmodule=getModuleByNameSpace('core/seczones');
+  public function json(string $request, \stdClass $request_data) {
+    $defaultsettings = '{
+      "admin": "!no",
+      "marked": "!no",
+      "startmuted": "!no",
+      "quiet": "!no",
+      "music_on_hold_when_empty": "!no",
+      "music_on_hold_class": "default",
+      "announce_user_count": "!no",
+      "announce_user_count_all": "!no",
+      "announce_only_user": "!no",
+      "wait_marked": "!no",
+      "end_marked": "!no",
+      "dsp_drop_silence": "!no",
+      "dsp_talking_threshold": "1",
+      "dsp_silence_threshold": "2",
+      "talk_detection_events": "!no",
+      "denoise": "!no",
+      "jitterbuffer": "!no",
+      "pin": "",
+      "announce_join_leave": "!no",
+      "announce_join_leave_review": "!no",
+      "dtmf_passthrough": "!no",
+      "announcement": "",
+      "timeout": "0"
+    }';
+    $zonesmodule=new \core\SecZones;
     if($zonesmodule) $zonesmodule->getCurrentSeczones();
-    $result = array();
-    switch($_GET['json']) {
+    $result = new \stdClass();
+    switch($request) {
       case "user-profiles": {
-        $result['profiles'] = array();
-        $profiles=self::_getObjects();
+        $return = array();
+        $profiles=self::getObjects();
         foreach($profiles as $profile) {
-          if(checkEffectivePriv('confbridge_profile', $profile['id'], 'settings_reader')) $result['profiles'][]=array('id' => $profile['id'], 'title' => $profile['text'], 'admin' => $profile['admin'], 'marked' => $profile['marked']);
+          if(self::checkEffectivePriv('confbridge_profile', $profile->id, 'settings_reader')) $return[]=(object) array('id' => $profile->id, 'title' => $profile->text, 'admin' => $profile->admin, 'marked' => $profile->marked);
         }
+        $result = self::returnResult($return);
       } break;
       case "user-profile": {
-        if(isset($_GET['user'])&&checkEffectivePriv('confbridge_profile', $_GET['user'], 'settings_reader')) { 
-          $profile = array();
-          $reader = new \Piwik\Ini\IniReader();
-          $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-          $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-          if(isset($data[$_GET['user']])) {
-            $k = $_GET['user'];
-            $v = $data[$k];
-            if(isset($v['type'])&&($v['type']=='user')) {
-              $profile['id'] = $k;
-              $profile['title'] = isset($comments[$k][';title'])?$comments[$k][';title']:$k;
-              $profile['admin'] = self::getValue($v, 'admin', false);;
-              $profile['marked'] = self::getValue($v, 'marked', false);
-              $profile['startmuted'] = self::getValue($v, 'startmuted', false);
-              $profile['quiet'] = self::getValue($v, 'quiet', false);
-              $profile['music_on_hold_when_empty'] = self::getValue($v, 'music_on_hold_when_empty', false);
-              $profile['music_on_hold_class'] = self::getValue($v, 'music_on_hold_class', 'default');
-              $profile['announce_user_count'] = self::getValue($v, 'announce_user_count', false);
-              $profile['announce_user_count_all'] = self::getValue($v, 'announce_user_count_all', false);
-              $profile['announce_only_user'] = self::getValue($v, 'announce_only_user', false);
-              $profile['wait_marked'] = self::getValue($v, 'wait_marked', false);
-              $profile['end_marked'] = self::getValue($v, 'end_marked', false);
-              $profile['dsp_drop_silence'] = self::getValue($v, 'dsp_drop_silence', false);
-              $profile['dsp_talking_threshold'] = self::getValue($v, 'dsp_talking_threshold', 160);
-              $profile['dsp_silence_threshold'] = self::getValue($v, 'dsp_silence_threshold', 2500);
-              $profile['talk_detection_events'] = self::getValue($v, 'talk_detection_events', false);
-              $profile['denoise'] = self::getValue($v, 'denoise', false);
-              $profile['jitterbuffer'] = self::getValue($v, 'jitterbuffer', false);
-              $profile['pin'] = self::getValue($v, 'pin', '');
-              $profile['announce_join_leave'] = self::getValue($v, 'announce_join_leave', false);
-              $profile['announce_join_leave_review'] = self::getValue($v, 'announce_join_leave_review', false);
-              $profile['dtmf_passthrough'] = self::getValue($v, 'dtmf_passthrough', false);
-              $profile['announcement'] = self::getValue($v, 'announcement', '');
-              $profile['timeout'] = self::getValue($v, 'timeout', 0);
-              if($zonesmodule&&empty($permissions['zones'])) {
-                $profile['zones']=$zonesmodule->getObjectSeczones('confbridge_profile', $k);
+        if(isset($request_data->user)&&self::checkEffectivePriv('confbridge_profile', $request_data->user, 'settings_reader')) { 
+          $profile = new \stdClass();
+          $ini = new \INIProcessor('/etc/asterisk/confbridge.conf');
+          $username = $request_data->user;
+          if(isset($ini->$username)) {
+            $k = $username;
+            $v = $ini->$username;
+            if(isset($v->type)&&($v->type=='user')) {
+              $profile = $v->getDefaults($defaultsettings);
+              $profile->id = $k;
+              $profile->title = empty($v->getComment())?$k:$v->getComment();
+              if($zonesmodule&&!self::checkZones()) {
+                $profile->zones=$zonesmodule->getObjectSeczones('confbridge_profile', $k);
               }
-              $profile['readonly']=!checkEffectivePriv('confbridge_profile', $k, 'settings_writer');
+              $profile->readonly=!self::checkEffectivePriv('confbridge_profile', $k, 'settings_writer');
             }
           }
-          $result=$profile;
+          $result = self::returnResult($profile);
         }
       } break;
       case "set-user-profile": {
-        if(isset($_GET['id'])&&checkEffectivePriv('confbridge_profile', $_GET['id'], 'settings_writer')) {
-          $reader = new \Piwik\Ini\IniReader();
-          $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-          $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-          $writer = new \Piwik\Ini\IniWriter();
-          if(isset($_GET['orig_id'])&&($_GET['orig_id']!='')&&($_GET['orig_id']!=$_GET['id'])) {
-            if(isset($data[$_GET['id']])) {
-              $result['profile_id']=';exists';
+        if(isset($request_data->orig_id)&&self::checkEffectivePriv('confbridge_profile', $request_data->orig_id, 'settings_writer')) {
+          $ini = new \INIProcessor('/etc/asterisk/confbridge.conf');
+          $username = $request_data->id;
+          if(isset($request_data->orig_id)&&($request_data->orig_id!='')&&($request_data->orig_id!=$request_data->id)) {
+            if(isset($ini->$username)) {
+              $result = self::returnError('danger', 'Профиль с таким идентификатором уже существует');
               break;
             }
-            if($zonesmodule&&empty($permissions['zones'])) {
-              foreach($zonesmodule->getObjectSeczones('confbridge_profile', $_GET['orig_id']) as $zone) {
-                 $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $_GET['orig_id']);
+            if($zonesmodule&&self::checkZones()) {
+              foreach($zonesmodule->getObjectSeczones('confbridge_profile', $request_data->orig_id) as $zone) {
+                $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $request_data->orig_id);
+                $zonesmodule->addSeczoneObject($zone, 'confbridge_profile', $request_data->id);
               }
             }
-            if(isset($data[$_GET['orig_id']]))
-              unset($data[$_GET['orig_id']]);
-            $data[$_GET['id']]=array();
+            $oldusername = $request_data->orig_id;
+            if(isset($ini->$oldusername))
+              unset($ini->$oldusername);
           }
-          if((!isset($_GET['orig_id']))||$_GET['orig_id']=='') {
-            if(isset($data[$_GET['id']])) {
-              $result['profile_id']=';exists';
+          if((!isset($request_data->orig_id))||$request_data->orig_id=='') {
+            if(isset($ini->$username)) {
+              $result = self::returnError('danger', 'Профиль с таким идентификатором уже существует');
               break;
             }
-            if($zonesmodule&&!empty($permissions['zones'])) {
-              $eprivs = $zonesmodule->getCurrentPrivs('confbridge_profile', $_GET['id']);
+            if($zonesmodule&&self::checkZones()) {
+              $eprivs = $zonesmodule->getCurrentPrivs('confbridge_profile', $request_data->id);
               $zone = isset($eprivs['settings_writer'])?$eprivs['settings_writer']:false;
               if(!$zone) $zone = isset($eprivs['settings_reader'])?$eprivs['settings_reader']:false;
               if($zone) {
-                $zonesmodule->addSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
+                $zonesmodule->addSeczoneObject($zone, 'confbridge_profile', $request_data->id);
               } else {
-                $result['profile_id']=';deny';
+                $result = self::returnError('danger', 'Отказано в доступе');
                 break;
               }
             }
-            $data[$_GET['id']]=array();
           }
-          if(getModuleByPath('settings/security/seczones')&&($zonesmodule&&empty($permissions['zones']))) {
-            $zones = $zonesmodule->getObjectSeczones('confbridge_profile', $_GET['id']);
+          if(findModuleByPath('settings/security/seczones')&&($zonesmodule&&!self::checkZones())) {
+            $zones = $zonesmodule->getObjectSeczones('confbridge_profile', $request_data->id);
             foreach($zones as $zone) {
-              $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
+              $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $request_data->id);
             }
-            if(isset($_GET['zones'])) foreach($_GET['zones'] as $zone) {
-              $zonesmodule->addSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
+            if(is_array($request_data->zones)) foreach($request_data->zones as $zone) {
+              $zonesmodule->addSeczoneObject($zone, 'confbridge_profile', $request_data->id);
             }
           }
-          self::setSectionValue($data, $_GET['id'], 'type', 'user');
-
-          self::setSectionValue($data, $_GET['id'], 'admin', $_GET['admin']);
-          self::setSectionValue($data, $_GET['id'], 'marked', $_GET['marked']);
-          self::setSectionValue($data, $_GET['id'], 'startmuted', $_GET['startmuted']);
-          self::setSectionValue($data, $_GET['id'], 'quiet', $_GET['quiet']);
-          self::setSectionValue($data, $_GET['id'], 'music_on_hold_when_empty', $_GET['music_on_hold_when_empty']);
-          self::setSectionValue($data, $_GET['id'], 'music_on_hold_class', $_GET['music_on_hold_class']);
-          self::setSectionValue($data, $_GET['id'], 'announce_user_count', $_GET['announce_user_count']);
-          self::setSectionValue($data, $_GET['id'], 'announce_user_count_all', $_GET['announce_user_count_all']);
-          self::setSectionValue($data, $_GET['id'], 'announce_only_user', $_GET['announce_only_user']);
-          self::setSectionValue($data, $_GET['id'], 'wait_marked', $_GET['wait_marked']);
-          self::setSectionValue($data, $_GET['id'], 'end_marked', $_GET['end_marked']);
-          self::setSectionValue($data, $_GET['id'], 'dsp_drop_silence', $_GET['dsp_drop_silence']);
-          self::setSectionValue($data, $_GET['id'], 'dsp_talking_threshold', $_GET['dsp_talking_threshold']);
-          self::setSectionValue($data, $_GET['id'], 'dsp_silence_threshold', $_GET['dsp_silence_threshold']);
-          self::setSectionValue($data, $_GET['id'], 'talk_detection_events', $_GET['talk_detection_events']);
-          self::setSectionValue($data, $_GET['id'], 'denoise', $_GET['denoise']);
-          self::setSectionValue($data, $_GET['id'], 'jitterbuffer', $_GET['jitterbuffer']);
-          self::setSectionValue($data, $_GET['id'], 'pin', $_GET['pin']);
-          self::setSectionValue($data, $_GET['id'], 'announce_join_leave', $_GET['announce_join_leave']);
-          self::setSectionValue($data, $_GET['id'], 'announce_join_leave_review', $_GET['announce_join_leave_review']);
-          self::setSectionValue($data, $_GET['id'], 'dtmf_passthrough', $_GET['dtmf_passthrough']);
-          self::setSectionValue($data, $_GET['id'], 'announcement', $_GET['announcement']);
-          self::setSectionValue($data, $_GET['id'], 'timeout', $_GET['timeout']);
-          $comments[$_GET['id']][';title'] = $_GET['title'];
-          $writer->comments=$comments;
-          file_put_contents('/etc/asterisk/confbridge.conf', $writer->writeToString($data));
-          $confmodule = null;
-          foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+          $ini->$username->type = 'user';
+          $ini->$username->setDefaults($defaultsettings, $request_data);
+          $ini->$username->setComment($request_data->title);
+          $ini->save();
+          $confmodule = new \confbridge\ConfbridgeModule();
           if($confmodule&&$confmodule->configReload()) {
-            $result['profile_id']=$_GET['id'];
+            $result = self::returnSuccess();
+          } else {
+            $result = self::returnError('danger', 'Невозможно сохранить профиль пользователя');
           }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
       case "remove-user-profile": {
-        if(isset($_GET['id'])&&checkEffectivePriv('confbridge_profile', $_GET['id'], 'settings_writer')) {
-          $result['profile_id']='';
-          $reader = new \Piwik\Ini\IniReader();
-          $data = $reader->readFile('/etc/asterisk/confbridge.conf');
-          if(isset($data[$_GET['id']])) {
-            $v = $data[$_GET['id']];
-            if(isset($v['type'])&&($v['type']=='user')) {
+        if(isset($request_data->id)&&self::checkPriv('settings_writer')) {
+          $result = self::returnError('danger', 'Невозможно удалить профиль нользователя');
+          $ini = new \INIProcessor('/etc/asterisk/confbridge.conf');
+          $username = $request_data->id;
+          if(isset($ini->$username)) {
+            $v = $ini->$username;
+            if(isset($v->type)&&($v->type=='user')) {
               if($zonesmodule) {
-                foreach($zonesmodule->getObjectSeczones('confbridge_profile', $_GET['id']) as $zone) {
-                  $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $_GET['id']);
+                foreach($zonesmodule->getObjectSeczones('confbridge_profile', $request_data->id) as $zone) {
+                  $zonesmodule->removeSeczoneObject($zone, 'confbridge_profile', $request_data->id);
                 }
               }
-              unset($data[$_GET['id']]);
-              $comments = $reader->readComments('/etc/asterisk/confbridge.conf');
-              $writer = new \Piwik\Ini\IniWriter();
-              $writer->comments=$comments;
-              file_put_contents('/etc/asterisk/confbridge.conf', $writer->writeToString($data));
-              $confmodule = null;
-              foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+              unset($ini->$username);
+              $ini->save();
+              $confmodule = new \confbridge\ConfbridgeModule();
               if($confmodule&&$confmodule->configReload()) {
-                $result['profile_id']='';
+                $result = self::returnSuccess('Профиль успешно удален');
               }
             }
           }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
         }
       } break;
     }
@@ -236,23 +192,21 @@ class Module {
   }
 
   public function scripts() {
-    global $permissions;
-    global $location;
     ?>
       <script>
       var user_profile_id='';
       function updateUserProfiles() {
-        $.getJSON('/<?=$location?>',{json: 'user-profiles'}).done(function(data) {
+        sendRequest('user-profiles').success(function(data) {
           var hasactive=false;
           var items=[];
-          if(data.profiles.length) {
-            for(var i = 0; i < data.profiles.length; i++) {
-              if(data.profiles[i].id==user_profile_id) hasactive=true;
-              if(data.profiles[i].marked&&data.profiles[i].admin) status = 'danger';
-              else if(data.profiles[i].admin) status = 'warning';
-              else if(data.profiles[i].marked) status = 'success';
+          if(data.length) {
+            for(var i = 0; i < data.length; i++) {
+              if(data[i].id==user_profile_id) hasactive=true;
+              if(data[i].marked&&data[i].admin) status = 'danger';
+              else if(data[i].admin) status = 'warning';
+              else if(data[i].marked) status = 'success';
               else status='';
-              items.push({id: data.profiles[i].id, title: (data.profiles[i].title!='')?data.profiles[i].title:data.profiles[i].id, active: data.profiles[i].id==user_profile_id, class: status});
+              items.push({id: data[i].id, title: (data[i].title!='')?data[i].title:data[i].id, active: data[i].id==user_profile_id, class: status});
             }
           }
           rightsidebar_set('#sidebarRightCollapse', items);
@@ -260,9 +214,9 @@ class Module {
             card.hide();
             rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
             sidebar_apply(null);
-            window.history.pushState(user_profile_id, $('title').html(), '/<?=$location?>');
+            window.history.pushState(user_profile_id, $('title').html(), '/'+urilocation);
             user_profile_id='';
-            if(data.profiles.length>0) loadUserProfile(data.profiles[0].id);
+            if(data.length>0) loadUserProfile(data[0].id);
           } else {
             rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
             sidebar_apply(sbapply);
@@ -272,33 +226,26 @@ class Module {
       }
 
       function loadUserProfile(profile_id) {
-        $.getJSON('/<?=$location?>',{json: 'user-profile', user: profile_id}).done(function(data) {
-            if(data.id==profile_id) {
-              user_profile_id=data.id;
-              rightsidebar_activate('#sidebarRightCollapse', user_profile_id);
-              rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
-              card.setValue(data);
-              card.show();
-              sidebar_apply(data.readonly?null:sbapply);
-              if(data.readonly) card.disable(); else card.enable();
-            }
+        sendRequest('user-profile', {user: profile_id}).success(function(data) {
+          if(data.id==profile_id) {
+            user_profile_id=data.id;
+            rightsidebar_activate('#sidebarRightCollapse', user_profile_id);
+            rightsidebar_init('#sidebarRightCollapse', sbdel, sbadd, sbselect);
+            card.setValue(data);
+            card.show();
+            sidebar_apply(data.readonly?null:sbapply);
+            if(data.readonly) card.disable(); else card.enable();
+          }
         });
       }
 
       function sendUserProfileData() {
         var data = card.getValue();
         data.orig_id=user_profile_id;
-        data.json = 'set-user-profile';
-        $.getJSON('/<?=$location?>', data).done(function(data) {
-         if(data.profile_id[0]==';') {
-            switch(data.profile_id) {
-              case ";exists": showalert('danger','Профиль с таким идентификатором уже существует'); break;
-            }
-          } else {
-            showalert('success','Профиль меню конференц-комнаты успешно изменен');
-            user_profile_id=data.profile_id;
-            updateUserProfiles();
-          }
+        sendRequest('set-user-profile', data).success(function() {
+          user_profile_id=data.id;
+          updateUserProfiles();
+          return true;
         });
       }
 
@@ -372,11 +319,11 @@ class Module {
         showdialog('Удаление профиля','Вы уверены что действительно хотите удалить профиль участника?',"error",['Yes','No'],function(e) {
           if(e=='Yes') {
             var data = {};
-            data.json = 'remove-user-profile';
             data.id = user_profile_id;
-            $.getJSON('/<?=$location?>', data).done(function(data) {
+            sendRequest('remove-user-profile', data).success(function() {
               user_profile_id='';
               updateUserProfiles();
+              return false;
             });
           }
         });
@@ -391,7 +338,7 @@ class Module {
       }
 
 <?php
-  if(in_array('settings_writer', $permissions['privs'])) {
+  if(self::checkPriv('settings_writer')) {
 ?>
 
       function sbadd(e) {
@@ -423,10 +370,10 @@ class Module {
         obj = new widgets.input(card, {id: 'id', pattern: '[a-zA-Z0-9_-]+'}, "Идентификатор профиля");
         obj = new widgets.input(card, {id: 'title'}, "Наименование профиля");
 <?php
-        if(getModuleByPath('settings/security/seczones')) {
-          $zonesmodule=getmoduleByNameSpace('core/seczones');
+        if(findModuleByPath('settings/security/seczones')) {
+          $zonesmodule=getModuleByClass('core\SecZones');
           if($zonesmodule) $zonesmodule->getCurrentSeczones();
-          if($zonesmodule&&empty($permissions['zones'])) {
+          if($zonesmodule&&!self::checkZones()) {
             printf('var values = [];');
             foreach($zonesmodule->getSeczones() as $zone => $name) {
               printf('values.push({id: "%s", text: "%s"});', $zone, $name);

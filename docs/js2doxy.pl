@@ -116,8 +116,13 @@ sub dump_struct
 
 sub debug_msg
 {
-    my ( $flag, $msg ) = @_;
-    print( STDERR $debug_names{$flag}." ($.): $msg\n" )
+    my ( $level, $flag, $msg) = @_;
+    if( $level > 0 ) {
+        foreach my $i (1 .. $level) {
+            print( STDERR " " ) if( $opt_debug & $flag );
+        }
+    }
+    print( STDERR "($level) ".$debug_names{$flag}." ($.): $msg\n" )
         if( $opt_debug & $flag );
 }
 
@@ -204,7 +209,7 @@ sub next_token
         {
             $_ = $token; 
             s/\n/\\n/go; 
-            debug_msg( $DEB_SCANNER, "'$_' ~ '$pattern' "
+            debug_msg( 0, $DEB_SCANNER, "'$_' ~ '$pattern' "
                 .$scan_mode_names[$scan_mode] );
         }
     }
@@ -473,7 +478,7 @@ sub parse_doc_comment
         $token = next_token();
     }
     $doc->{text} .= "*/\n";
-    debug_msg( $DEB_PARSER, "Document for type "
+    debug_msg( 0, $DEB_PARSER, "Document for type "
         .$object_type_names[$doc->{otype}]);
     $last_doc = $master_doc;
 }
@@ -497,7 +502,7 @@ sub parse_code
 
         last;
     }
-    debug_msg( $DEB_PARSER, "'$token' ".$scan_mode_names[$scan_mode] );
+    debug_msg( 0, $DEB_PARSER, "'$token' ".$scan_mode_names[$scan_mode] );
     $token;
 }
 
@@ -561,14 +566,14 @@ sub next_parser_token
     unshift( @token_queue, $token );
     pop( @token_queue ) if( $#token_queue > 10 );
     
-    debug_msg( $DEB_PARSER, "'$token' ".$scan_mode_names[$scan_mode] );
+    debug_msg( 0, $DEB_PARSER, "'$token' ".$scan_mode_names[$scan_mode] );
     $token;
 }
 
 sub parse_variable
 {
     my $context = shift;
-    debug_msg( $DEB_DETECTOR, "Find Variable in '".$context->{name}."'." );
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Find Variable in '".$context->{name}."'." );
     my $token = parse_code();
 
     if( $context->{otype} == $OT_FILE )
@@ -580,10 +585,11 @@ sub parse_variable
         { 
             name => $token,
             otype => $OT_VARIABLE, 
-            scope => $context 
+            scope => $context,
+            level => $context->{level}
         };
         my $varContext = $context->{objs}{$token};
-        debug_msg( $DEB_DATABASE, "Variable '$token'" );
+        debug_msg( $context->{level}, $DEB_DATABASE, "Variable '$token'" );
         if( $last_doc )
         {
             if( $last_doc->{otype} == $OT_UNKNOWN )
@@ -596,12 +602,12 @@ sub parse_variable
                 else
                 {
                     $varContext->{doc} = $last_doc;
-                    debug_msg( $DEB_PARSER, "Comment for variable '$token'." );
+                    debug_msg( $context->{level}, $DEB_PARSER, "Comment for variable '$token'." );
                 }
             }
         }
     }
-    debug_msg( $DEB_DETECTOR, "Found Variable in '".$context->{name}."'." );
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Found Variable in '".$context->{name}."'." );
     $last_doc = undef;
     ";";
 }
@@ -610,14 +616,18 @@ sub parse_this
 {
     my ( $context, $token ) = @_;
 
-    debug_msg( $DEB_DETECTOR, "Find member variable in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Find member variable in '"
         .$context->{name}."' with token '$token'." );
 
     if( $token =~ s/^this\.($identifier)$/\1/ )
     {
-        if( parse_code() ne "=" )
+        my $nextToken = parse_code();
+        if( $nextToken ne "=" )
         {
-            debug_msg( $DEB_DETECTOR, "Not found member variable in '"
+            if( $nextToken eq "}" ) {
+                unshift( @parser_stack, $nextToken);
+            }
+            debug_msg( $context->{level}, $DEB_DETECTOR, "Not found member variable in '"
                 .$context->{name}."' with token '$token'." );
             return;
         }
@@ -628,10 +638,11 @@ sub parse_this
             { 
                 name => $token,
                 otype => $OT_MEMBERVAR, 
-                scope => $context 
+                scope => $context,
+                level => $context->{level}
             };
             
-            debug_msg( $DEB_DATABASE, 
+            debug_msg( $context->{level}, $DEB_DATABASE, 
                  "Added member variable '$token' to class '"
                 .$context->{name}."'." );
         }
@@ -644,14 +655,14 @@ sub parse_this
             else
             {
                 $context->{members}{$token}{doc} = $last_doc;
-                debug_msg( $DEB_DATABASE, 
+                debug_msg( $context->{level}, $DEB_DATABASE, 
                     "Comment for member variable '$token'." );
             }
         }
         $last_doc = undef;
     }
 
-    debug_msg( $DEB_DETECTOR, "Found Member variable in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Found Member variable in '"
         .$context->{name}."'." );
 }
 
@@ -660,14 +671,14 @@ sub parse_function
     my $context = shift;
     local $_;
 
-    debug_msg( $DEB_DETECTOR, "Find Function Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Find Function Definition in '"
         .$context->{name}."'." );
     
     if( $#token_queue > 1 && $token_queue[1] !~ /(?:^[{}=;]$|^\/\*|^\/\/)/ )
     {
         #dump_struct( \@token_queue, "Stack" );
         #warning( "Function Definition cannot follow '".$token_queue[1]."'." );
-        debug_msg( $DEB_DETECTOR, "No Function Definition can follow '"
+        debug_msg( $context->{level}, $DEB_DETECTOR, "No Function Definition can follow '"
             .$token_queue[1]."'." );
         return;
     }
@@ -694,7 +705,8 @@ sub parse_function
         { 
             name => $name,
             otype => $OT_FUNCTION, 
-            scope => $context 
+            scope => $context,
+            level => $context->{level}
         };
         $fnContext = $context->{objs}{$name};
     }
@@ -708,7 +720,7 @@ sub parse_function
         delete $fnContext->{unknown}
             if( exists $fnContext->{unknown} );
     }
-    debug_msg( $DEB_DATABASE, "Added "
+    debug_msg( $context->{level}, $DEB_DATABASE, "Added "
         .( $name =~ /^\?/ ? "anonymous " : "" )."function '$name'." );
     if( $last_doc )
     {
@@ -721,7 +733,7 @@ sub parse_function
             else
             {
                 $fnContext->{doc} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for function '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for function '$name'." );
             }
         }
         if( $last_doc->{otype} == $OT_CONSTRUCTOR )
@@ -734,7 +746,7 @@ sub parse_function
             else
             {
                 $fnContext->{ctor} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for constructor '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for constructor '$name'." );
             }
         }
         $last_doc = undef;
@@ -761,7 +773,7 @@ sub parse_function
     delete $fnContext->{objs};
     $fnContext->{objs} = pop( @{$fnContext->{symbol_stack}} );
 
-    debug_msg( $DEB_DETECTOR, "End found Function $name Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "End found Function $name Definition in '"
         .$context->{name}."'." );
 
     $name;
@@ -772,14 +784,14 @@ sub parse_method
     my ( $context, $name ) = @_;
     local $_;
 
-    debug_msg( $DEB_DETECTOR, "Find Method $name Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Find Method $name Definition in '"
         .$context->{name}."'." );
     
     if( $#token_queue > 1 && $token_queue[1] !~ /(?:^[{}=;]$|^\/\*|^\/\/)/ )
     {
         #dump_struct( \@token_queue, "Stack" );
         #warning( "Method Definition cannot follow '".$token_queue[1]."'." );
-        debug_msg( $DEB_DETECTOR, "No Method Definition can follow '"
+        debug_msg( $context->{level}, $DEB_DETECTOR, "No Method Definition can follow '"
             .$token_queue[1]."'." );
         return;
     }
@@ -793,7 +805,8 @@ sub parse_method
         { 
             name => $name,
             otype => $OT_MEMBERFUNC, 
-            scope => $context 
+            scope => $context,
+            level => $context->{level}
         };
         $fnContext = $context->{members}{$name};
     }
@@ -806,7 +819,7 @@ sub parse_method
         delete $fnContext->{unknown}
             if( exists $fnContext->{unknown} );
     }
-    debug_msg( $DEB_DATABASE, "Added "
+    debug_msg( $context->{level}, $DEB_DATABASE, "Added "
         .( $name =~ /^\?/ ? "anonymous " : "" )."method '$name'." );
     if( $last_doc )
     {
@@ -819,7 +832,7 @@ sub parse_method
             else
             {
                 $fnContext->{doc} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for method '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for method '$name'." );
             }
         }
         if( $last_doc->{otype} == $OT_FUNCTION )
@@ -832,7 +845,7 @@ sub parse_method
             else
             {
                 $fnContext->{doc} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for method '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for method '$name'." );
             }
         }
         $last_doc = undef;
@@ -859,7 +872,7 @@ sub parse_method
     delete $fnContext->{objs};
     $fnContext->{objs} = pop( @{$fnContext->{symbol_stack}} );
 
-    debug_msg( $DEB_DETECTOR, "End found Method $name Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "End found Method $name Definition in '"
         .$context->{name}."'." );
 
     $name;
@@ -870,14 +883,14 @@ sub parse_constructor
     my $context = shift;
     local $_;
     my $name = $context->{name};
-    debug_msg( $DEB_DETECTOR, "Find Constructor Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Find Constructor Definition in '"
         .$context->{name}."'." );
     
     if( $#token_queue > 1 && $token_queue[1] !~ /(?:^[{}=;]$|^\/\*|^\/\/)/ )
     {
         #dump_struct( \@token_queue, "Stack" );
         #warning( "Function Definition cannot follow '".$token_queue[1]."'." );
-        debug_msg( $DEB_DETECTOR, "No Constructor Definition can follow '"
+        debug_msg( $context->{level}, $DEB_DETECTOR, "No Constructor Definition can follow '"
             .$token_queue[1]."'." );
         return;
     }
@@ -893,7 +906,7 @@ sub parse_constructor
             else
             {
                 $context->{doc} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for function '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for function '$name'." );
             }
         }
         if( $last_doc->{otype} == $OT_CONSTRUCTOR )
@@ -906,7 +919,7 @@ sub parse_constructor
             else
             {
                 $context->{ctor} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for constructor '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for constructor '$name'." );
             }
         }
         $last_doc = undef;
@@ -937,7 +950,7 @@ sub parse_constructor
     delete $context->{objs};
     $context->{objs} = pop( @{$context->{symbol_stack}} );
 
-    debug_msg( $DEB_DETECTOR, "Found Constructor Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Found Constructor Definition in '"
         .$context->{name}."'." );
 
     $name;
@@ -948,14 +961,14 @@ sub parse_class
     my $context = shift;
     local $_;
 
-    debug_msg( $DEB_DETECTOR, "Find Class Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Find Class Definition in '"
         .$context->{name}."'." );
     
     if( $#token_queue > 1 && $token_queue[1] !~ /(?:^[{}=;]$|^\/\*|^\/\/)/ )
     {
         #dump_struct( \@token_queue, "Stack" );
         #warning( "Function Definition cannot follow '".$token_queue[1]."'." );
-        debug_msg( $DEB_DETECTOR, "No Class Definition can follow '"
+        debug_msg( $context->{level}, $DEB_DETECTOR, "No Class Definition can follow '"
             .$token_queue[1]."'." );
         return;
     }
@@ -982,7 +995,8 @@ sub parse_class
         { 
             name => $name,
             otype => $OT_CLASS, 
-            scope => $context 
+            scope => $context,
+            level => $context->{level}
         };
         $fnContext = $context->{objs}{$name};
     }
@@ -996,7 +1010,7 @@ sub parse_class
             if( exists $fnContext->{unknown} );
     }
     $fnContext->{args} = [];
-    debug_msg( $DEB_DATABASE, "Added "
+    debug_msg( $context->{level}, $DEB_DATABASE, "Added "
         .( $name =~ /^\?/ ? "anonymous " : "" )."class '$name'." );
     if( $last_doc )
     {
@@ -1009,7 +1023,7 @@ sub parse_class
             else
             {
                 $fnContext->{doc} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for class '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for class '$name'." );
             }
         }
         if( $last_doc->{otype} == $OT_CONSTRUCTOR )
@@ -1022,7 +1036,7 @@ sub parse_class
             else
             {
                 $fnContext->{ctor} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for constructor '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for constructor '$name'." );
             }
         }
         $last_doc = undef;
@@ -1032,7 +1046,7 @@ sub parse_class
     {
         $token = parse_code();
         $fnContext->{base} = $context->{objs}{$token};
-        debug_msg($DEB_DETECTOR, "Class parent token '".$token."'.");
+        debug_msg( $context->{level}, $DEB_DETECTOR, "Class parent token '".$token."'.");
         $token = parse_code();
     }
     syntax_err( "'{' expected, found '$token'." )
@@ -1046,7 +1060,7 @@ sub parse_class
     delete $fnContext->{objs};
     $fnContext->{objs} = pop( @{$fnContext->{symbol_stack}} );
 
-    debug_msg( $DEB_DETECTOR, "Found Class Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Found Class Definition in '"
         .$context->{name}."'." );
 
     $name;
@@ -1068,10 +1082,11 @@ sub create_base
             name => $base,
             otype => $OT_CLASS, 
             scope => $context,
+            level => $context->{level},
             unknown => 1
         };
         $scope = $context;
-        debug_msg( $DEB_DATABASE, "Added missing base class '$base'." );
+        debug_msg( $context->{level}, $DEB_DATABASE, "Added missing base class '$base'." );
     }
     return $scope;
 }
@@ -1085,7 +1100,7 @@ sub create_static_var
            && $context->{members}{$member}{otype} != $OT_MEMBERVAR
            && $context->{members}{$member}{otype} != $OT_MEMBERSVAR );
     $context->{members}{$member} = { otype => $OT_MEMBERSVAR };
-    debug_msg( $DEB_DATABASE, "Added static member variable '$member'." );
+    debug_msg( $context->{level}, $DEB_DATABASE, "Added static member variable '$member'." );
 }
 
 sub find_member
@@ -1139,11 +1154,11 @@ sub parse_prototype
     local $_;
     
     $_ = shift;
-    debug_msg( $DEB_DETECTOR, "Find Prototype Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Find Prototype Definition in '"
         .$context->{name}."' with token '$_'." );
     if( parse_code() ne "=" )
     {
-        debug_msg( $DEB_DETECTOR, "Not found Prototype Definition in '"
+        debug_msg( $context->{level}, $DEB_DETECTOR, "Not found Prototype Definition in '"
             .$context->{name}."' with token '$_'." );
         return;
     }
@@ -1163,7 +1178,7 @@ sub parse_prototype
         $context->{objs}{$name} = $context->{members}{$name};
         delete $context->{members}{$name};
         $context->{objs}{$name}{otype} = $OT_CLASS;
-        debug_msg( $DEB_DATABASE, "'$name' is a nested class." );
+        debug_msg( $context->{level}, $DEB_DATABASE, "'$name' is a nested class." );
     }
     if( exists $context->{objs}{$name} )
     {
@@ -1179,13 +1194,13 @@ sub parse_prototype
             .$object_type_names[$fnContext->{otype}]."'." )
         if(   ( $fnContext->{otype} != $OT_CLASS )
            && ( $fnContext->{otype} != $OT_INTERFACE ));
-    debug_msg( $DEB_DATABASE, "'$name' is a class." );
+    debug_msg( $context->{level}, $DEB_DATABASE, "'$name' is a class." );
 
     /^.+\.prototype/ && do
         {
             push( @parser_stack, "=" );
             parse_prototype( $fnContext, $_ );
-            debug_msg( $DEB_DETECTOR, "Found Nested Prototype Definition in '"
+            debug_msg( $context->{level}, $DEB_DETECTOR, "Found Nested Prototype Definition in '"
                 .$context->{name}."'." );
             return;
         };
@@ -1193,7 +1208,7 @@ sub parse_prototype
         {
             push( @parser_stack, "=" );
             parse_interface( $fnContext, $_ );
-            debug_msg( $DEB_DETECTOR, "Found Nested Interface Definition in '"
+            debug_msg( $context->{level}, $DEB_DETECTOR, "Found Nested Interface Definition in '"
                 .$context->{name}."'." );
             return;
         };
@@ -1203,7 +1218,7 @@ sub parse_prototype
                 ." in prototype definition of '$name'." );
             while( parse_code() ne ";" ) {}
             $last_doc = undef;
-            debug_msg( $DEB_DETECTOR, "Not found Prototype Definition in '"
+            debug_msg( $context->{level}, $DEB_DETECTOR, "Not found Prototype Definition in '"
                 .$context->{name}."'." );
             return;
         };
@@ -1226,7 +1241,7 @@ sub parse_prototype
                 .$object_type_names[$scope->{objs}{$base}{otype}]."'." ) 
             if( $scope->{objs}{$base}{otype} != $OT_CLASS );
         $fnContext->{base} = $scope->{objs}{$base};
-        debug_msg( $DEB_DATABASE, "Set '$base' as base for class '$name'." );
+        debug_msg( $context->{level}, $DEB_DATABASE, "Set '$base' as base for class '$name'." );
         if( $last_doc )
         {
             if( exists $fnContext->{doc} )
@@ -1236,7 +1251,7 @@ sub parse_prototype
             else
             {
                 $fnContext->{doc} = $last_doc;
-                debug_msg( $DEB_DATABASE, "Comment for class '$name'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for class '$name'." );
             }
         }
         $last_doc = undef;
@@ -1304,7 +1319,7 @@ sub parse_prototype
                 }
                 if( $fnContext->{base} != $scope )
                 {
-                    debug_msg( $DEB_DATABASE, "'$member' is a "
+                    debug_msg( $context->{level}, $DEB_DATABASE, "'$member' is a "
                        .(  $scope->{otype} == $OT_MEMBERSVAR
                          ? "static " 
                          : "")."member "
@@ -1334,11 +1349,11 @@ sub parse_prototype
             else
             {
                 $fnContext->{members}{$member}{doc} = $doc;
-                debug_msg( $DEB_DATABASE, "Comment for member '$member'." );
+                debug_msg( $context->{level}, $DEB_DATABASE, "Comment for member '$member'." );
             }
         }
     }
-    debug_msg( $DEB_DETECTOR, "Found Prototype Definition in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Found Prototype Definition in '"
         .$context->{name}."'." );
 }
 
@@ -1349,7 +1364,7 @@ sub parse_interface
     local $_;
     
     $_ = shift;
-    debug_msg( $DEB_DETECTOR, "Find possible Interface in '"
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Find possible Interface in '"
         .$context->{name}."' with token '$_'." );
 
        /^($identifier)\.fulfills$/
@@ -1357,7 +1372,7 @@ sub parse_interface
         {
             warning( "Interface definition '$_' not supported." );
             $last_doc = undef;
-            debug_msg( $DEB_DETECTOR, "Not found Interface in '"
+            debug_msg( $context->{level}, $DEB_DETECTOR, "Not found Interface in '"
                 .$context->{name}."' with token '$_'." );
             return;
         };
@@ -1367,14 +1382,14 @@ sub parse_interface
     if(( $token = parse_code()) ne "(" )
     {
         warning( "'(' expected, found '$token'." );
-        debug_msg( $DEB_DETECTOR, "Not found Interface in '"
+        debug_msg( $context->{level}, $DEB_DETECTOR, "Not found Interface in '"
             .$context->{name}."'." );
         return;
     }
     if( not exists $context->{objs}{$name} )
     {
         warning( "Prototype fulfillment, but no constructor of $name." );
-        debug_msg( $DEB_DETECTOR, "Not found Interface in '"
+        debug_msg( $context->{level}, $DEB_DETECTOR, "Not found Interface in '"
             .$context->{name}."'." );
         return;
     }
@@ -1386,7 +1401,7 @@ sub parse_interface
         if(( $token !~ /^$identifier$/ ) || ( $token =~ /^(?:new|delete)$/ ))
         {
             warning( "Interface name expected, found '$token'." );
-            debug_msg( $DEB_DETECTOR, "Not found Interface in '"
+            debug_msg( $context->{level}, $DEB_DETECTOR, "Not found Interface in '"
                 .$context->{name}."'." );
             return;
         }
@@ -1398,12 +1413,12 @@ sub parse_interface
         syntax_err( "$token is a '"
                 .$object_type_names[$scope->{otype}]."', but not a class." )
             if( $scope->{otype} != $OT_INTERFACE );
-        debug_msg( $DEB_DATABASE, "'$token' is an interface." );
+        debug_msg( $context->{level}, $DEB_DATABASE, "'$token' is an interface." );
         
         $fnContext->{fulfills}{$token} = $scope;
-        debug_msg( $DEB_DATABASE, "'$name' implements '$token'." );
+        debug_msg( $context->{level}, $context->{level}, $DEB_DATABASE, "'$name' implements '$token'." );
     }
-    debug_msg( $DEB_DETECTOR, "Found Interface in '".$context->{name}."'." );
+    debug_msg( $context->{level}, $DEB_DETECTOR, "Found Interface in '".$context->{name}."'." );
 }
 
 sub parse
@@ -1415,14 +1430,20 @@ sub parse
 
     PARSE: while(( $token = next_parser_token()) ne "" )
     {
+        $context->{level} = $level;
         if( $scan_mode == $S_CODE )
         {
             for( $token )
             {
                 /^}$/               
-                    && do { last PARSE if( --$level < 0 ); };
+                    && do {
+                      if( --$level < 0 ) {
+                          last PARSE;
+                      }
+                      $context->{level} = $level;
+                    };
                 /^{$/               
-                    && do { ++$level; next; };
+                    && do { ++$level; $context->{level} = $level; next; };
                 /^var$/ && $level == 0
                     && do { parse_variable( $context ); next; };
                 /^this\./           
@@ -1431,7 +1452,7 @@ sub parse
                     && do { parse_function( $context ); next; };
                 /^constructor$/        
                     && do { parse_constructor( $context ); next; };
-                /^class$/        
+                /^class$/ && $level == 0
                     && do { parse_class( $context ); next; };
                 /^.+\.prototype/    
                     && do { parse_prototype( $context, $token ); next; };
@@ -1456,7 +1477,7 @@ sub parse
     }
 
     syntax_err( "Unbalanced '}' found." ) if( $level < -1 );
-    syntax_err( "EOF found. '}' expected." ) 
+    syntax_err( "EOF found. '}' expected (level ".$level.")." ) 
         if( $level >= 0 && $context->{otype} != $OT_FILE );
 
     for( $context->{otype} )
@@ -1684,7 +1705,8 @@ $context =
 { 
     name => $ARGV[0],
     otype => $OT_FILE,
-    scope => undef
+    scope => undef,
+    level => 0
 };
 $file = $context;
 

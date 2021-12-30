@@ -1,86 +1,83 @@
 <?php
 
-namespace confbridge\views\rooms;
+namespace confbridge;
 
-use Piwik\Ini\IniReader;
-class Module {
+class ConfbridgeManage extends \core\ViewModule {
 
-  public function register() {
-    $result = array("path" => 'manage/rooms', "menu" => array("Конференц-комнаты", 5, "oi oi-people"), "namespace" => null);
-    return $result;
+  public static function getLocation() {
+    return 'manage/rooms';
   }
 
-  public function check($write = false) {
-    global $modules;
-    global $permissions;
+  public static function getMenu() {
+    return (object) array('name' => 'Конференц-комнаты', 'prio' => 5, 'icon' => 'oi oi-people');
+  }
+
+  public static function check() {
     $result = true;
-//    $result &= in_array('realtime', $permissions['privs']);
-    $result &= in_array('system_info', $permissions['privs']);
-//    $result &= in_array('dialing', $permissions['privs']);
-    $result &= checkLicense('oasterisk-confbridge');
+    $result &= self::checkPriv('system_info');
     return $result;
   }
 
   private static function orderroom($a, $b) {
-    return strcmp($a['number'],$b['number']);
+    return strcmp($a->number, $b->number);
   }
 
   private static function orderuser($a, $b) {
-    return strcmp($a['name'],$b['name']);
+    return strcmp($a->name, $b->name);
   }
 
-  public function json() {
-    global $permissions;
-    global $cache;
-    $result = array();
-    switch($_GET['json']) {
+  public function json(string $request, \stdClass $request_data) {
+    $abmodule = null;
+    $result = new \stdClass();
+    switch($request) {
       case "rooms": {
-        $rooms = array();
-        $confmodule = getModuleByNameSpace('confbridge');
+        $rooms = new \stdClass();
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
           $rooms=$confmodule->getRoomList();
           $nums = array();
           foreach($rooms as $roomid => $room) {
-            $nums[]=$room['number'];
-            $room_info = $confmodule->getRoomInfo($room['number']);
-            if(isset($room_info['max_members'])) {
-              $rooms[$roomid]['avail']=isset($room_info['max_members'])?$room_info['max_members']:0;
+            $nums[]=$room->number;
+            $room_info = $confmodule->getRoomInfo($room->number);
+            if(isset($room_info->max_members)) {
+              $rooms[$roomid]->avail=isset($room_info->max_members)?$room_info->max_members:0;
             } else {
-              $rooms[$roomid]['avail']=0;
+              $rooms[$roomid]->avail=0;
             }
-            $rooms[$roomid]['active']=false;
-            if(!checkEffectivePriv('confbridge_room', $room['number'], 'system_info')) {
+            $rooms[$roomid]->active=false;
+            if(!self::checkEffectivePriv('confbridge_room', $room->number, 'system_info')) {
               unset($rooms[$roomid]);
             }
           }
-          $prooms=$confmodule->getPersistentRooms();
+          $prooms=$confmodule->getRooms();
           foreach($prooms as $roomid) {
-            if(checkEffectivePriv('confbridge_room', $roomid, 'system_info')) {
+            if(self::checkEffectivePriv('confbridge_room', $roomid, 'system_info')) {
               $room_info = $confmodule->getPersistentRoom($roomid);
-              $room['active']=$room_info['active'];
+              $room = new \stdClass();
+              $room->active=$room_info->active;
               if(!in_array($roomid, $nums)) {
-                $room['number']=$roomid;
-                $room['count']=0;
-                if(!empty($room_info['maxcount'])) {
-                  $room['avail']=$room_info['maxcount'];
+                $room->number=$roomid;
+                $room->count=0;
+                if(!empty($room_info->maxcount)) {
+                  $room->avail=$room_info->maxcount;
                 } else {
-                  if(isset($room_info['profile'])) {
-                    $reader = new IniReader();
-                    $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
-                    if(isset($confbridgecfg[$room_info['profile']])) {
-                      $result = $confbridgecfg[$room_info['profile']];
-                      unset($result['type']);
+                  if(isset($room_info->profile)) {
+                    $ini = new \INIProcessor('/etc/asterisk/confbridge.conf');
+                    $roomprofile = $room_info->profile;
+                    if(isset($ini->$roomprofile)) {
+                      $result = $ini->$roomprofile;
+                      unset($result->type);
                     }
-                    $room['avail']=isset($result['max_members'])?$result['max_members']:0;
+                    $room->avail=isset($result->max_members)?$result->max_members:0;
                   } else {
-                    $room['avail']=0;
+                    $room->avail=0;
                   }
                 }
                 $rooms[]=$room;
               } else {
                 foreach($rooms as $lroomid => $room) {
-                 if($room['number']==$roomid) {
-                   $rooms[$lroomid]['active']=$room_info['active'];
+                 if($room->number==$roomid) {
+                   $rooms[$lroomid]->active=$room_info->active;
                  }
                 }
               }
@@ -88,75 +85,75 @@ class Module {
           }
         }
         usort($rooms, array(__CLASS__, "orderroom"));
-        $result['rooms'] = $rooms;
+        $result = self::returnResult($rooms);
       } break;
       case "room": {
-        $confmodule = getModuleByNameSpace('confbridge');
-        if($confmodule&&checkEffectivePriv('confbridge_room', $_POST['id'], 'system_info')) {
-          $prooms=$confmodule->getPersistentRooms();
-          $result['readonly']=!checkEffectivePriv('confbridge_room', $_POST['id'], 'system_control');
-          $result['active']=false;
-          $result['disallowcallout']=false;
-          $result['number']=$_POST['id'];
-          $room_info = $confmodule->getRoomInfo($_POST['id']);
-          $result['profile']=isset($room_info['profile'])?$room_info['profile']:'';
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if($confmodule&&self::checkEffectivePriv('confbridge_room', $request_data->id, 'system_info')) {
+          $prooms=$confmodule->getRooms();
+          $return = new \stdClass();
+          $return->readonly=!self::checkEffectivePriv('confbridge_room', $request_data->id, 'system_control');
+          $return->active=false;
+          $return->disallowcallout=false;
+          $return->number=$request_data->id;
+          $room_info = $confmodule->getRoomInfo($request_data->id);
+          $return->profile=isset($room_info->profile)?$room_info->profile:'';
           $running=false;
           $rooms=$confmodule->getRoomList();
           foreach($rooms as $room) {
-            if($room['number']==$_POST['id']) {
-              $result['locked']=$room['locked'];
-              $result['muted']=$room['muted'];
-              $result['recording']=$room['recording'];
+            if($room->number==$request_data->id) {
+              $return->locked=$room->locked;
+              $return->muted=$room->muted;
+              $return->recording=$room->recording;
               $running=true;
             }
           }
-          $result['persistent']=false;
-          $result['running']=$running;
-          $result['groups']=array();
-          $result['groupids']=array();
+          $return->persistent=false;
+          $return->running=$running;
+          $return->groups=array();
+          $return->groupids=array();
           if($running) {
-            $result['active']=true;
-            $result['users']=$confmodule->getRoomUsers($_POST['id']);
-            foreach($result['users'] as $k => $v) {
-              $result['users'][$k]['online']=true;
-              $result['users'][$k]['dialing']=false;
-              $result['users'][$k]['groupid']=false;
+            $return->active=true;
+            $return->users=$confmodule->getRoomUsers($request_data->id);
+            foreach($return->users as $k => $v) {
+              $return->users[$k]->online=true;
+              $return->users[$k]->dialing=false;
+              $return->users[$k]->groupid=false;
             }
-            $result['pin']=$confmodule->getPin($_POST['id']);
+            $return->pin=$confmodule->getPin($request_data->id);
           } else {
-            $result['users']=array();
+            $return->users=array();
           }
-          $subrooms=$confmodule->getSubRoomList($_POST['id']);
+          $subrooms=$confmodule->getSubRoomList($request_data->id);
           foreach($subrooms as $subroom) {
-            $result['running']=true;
+            $return->running=true;
             $room=$subroom;
-            $room['users']=$confmodule->getRoomUsers($room['number']);
-            foreach($room['users'] as $k => $v) {
-              $room['users'][$k]['online']=true;
-              $room['users'][$k]['dialing']=false;
-              $room['users'][$k]['groupid']=false;
+            $room->users=$confmodule->getRoomUsers($room->number);
+            foreach($room->users as $k => $v) {
+              $room->users[$k]->online=true;
+              $room->users[$k]->dialing=false;
+              $room->users[$k]->groupid=false;
             }
-            usort($room['users'], array(__CLASS__, "orderuser"));
-            $result['groups'][]=$room;
+            usort($room->users, array(__CLASS__, "orderuser"));
+            $return->groups[]=$room;
           }
-          if(in_array($_POST['id'], $prooms)) { //is persistent
-            $result['persistent']=true;
-            $room_info = $confmodule->getPersistentRoom($_POST['id']);
-            $result['active']=$room_info['active'];
-            $result['disallowcallout']=$room_info['disallowcallout'];
-            $result['groupids']=$room_info['groups'];
-            $reader = new IniReader();
-            $confbridgecfg = $reader->readFile('/etc/asterisk/confbridge.conf');
+          if(in_array($request_data->id, $prooms)) { //is persistent
+            $return->persistent=true;
+            $room_info = $confmodule->getPersistentRoom($request_data->id);
+            $return->active=$room_info->active;
+            $return->disallowcallout=$room_info->disallowcallout;
+            $return->groupids=$room_info->groups;
+            $ini = new \INIProcessor('/etc/asterisk/confbridge.conf');
             $userslists=array();
-            $userslists[]=array('list' => $room_info['users'], 'group' => '', 'groupid' => '');
-            foreach($room_info['groups'] as $proomgroup) {
-              $proomgroupinfo=$confmodule->getPersistentGroup($_POST['id'], $proomgroup['id']);
-              $userslists[]=array('list' => $proomgroupinfo['users'], 'group' => '_group_'.$proomgroup['id'], 'groupid' => $proomgroup['id']);
+            $userslists[]=(object) array('list' => $room_info->users, 'group' => '', 'groupid' => '');
+            foreach($room_info->groups as $proomgroup) {
+              $proomgroupinfo=$confmodule->getPersistentGroup($proomgroup->id, $request_data->id);
+              $userslists[]=(object) array('list' => $proomgroupinfo->users, 'group' => '_group_'.$proomgroup->id, 'groupid' => $proomgroup->id);
             }
             foreach($userslists as $userslist) {
-              foreach($userslist['list'] as $puserkey => $puser) {
+              foreach($userslist->list as $puserkey => $puser) {
                 $userlink = array();
-                $chandata=explode("/", $puser['chan']);
+                $chandata=explode("/", $puser->chan);
                 $number = $chandata[count($chandata)-1];
                 switch($chandata[0]) {
                   case "DAHDI": {
@@ -165,77 +162,80 @@ class Module {
                     }
                   } break;
                 }
-                foreach($result['users'] as $runuserkey => $runuser) {
-                  if((strrpos($runuser['channel'],'-')!==false)&&(strrpos($runuser['channel'],'-')>strrpos($runuser['channel'],'/'))) {
-                    $channel=substr($runuser['channel'],0,strrpos($runuser['channel'],'-'));
+                foreach($return->users as $runuserkey => $runuser) {
+                  if((strrpos($runuser->channel,'-')!==false)&&(strrpos($runuser->channel,'-')>strrpos($runuser->channel, '/'))) {
+                    $channel=substr($runuser->channel,0,strrpos($runuser->channel,'-'));
                   } else {
-                    $channel=$runuser['channel'];
+                    $channel=$runuser->channel;
                   }
                   $chanrun=explode("/", $channel);
-                  if($runuser['number']==$number) {
-                    if((count($chanrun)<=2)||((count($chanrun)>2)&&($runuser['extnum']==$puser['extnum']))) {
-                      $userlink[]=&$result['users'][$runuserkey];
+                  if($runuser->number==$number) {
+                    if((count($chanrun)<=2)||((count($chanrun)>2)&&($runuser->extnum==$puser->extnum))) {
+                      $userlink[]=&$return->users[$runuserkey];
                     }
                   }
                 }
                 if(count($userlink)==0) {
-                  foreach($result['groups'] as $groupid => $group) {
-                    foreach($group['users'] as $runuserkey => $runuser) {
-                     if((strrpos($runuser['channel'],'-')!==false)&&(strrpos($runuser['channel'],'-')>strrpos($runuser['channel'],'/'))) {
-                        $channel=substr($runuser['channel'],0,strrpos($runuser['channel'],'-'));
+                  foreach($return->groups as $groupid => $group) {
+                    foreach($group->users as $runuserkey => $runuser) {
+                     if((strrpos($runuser->channel,'-')!==false)&&(strrpos($runuser->channel,'-')>strrpos($runuser->channel,'/'))) {
+                        $channel=substr($runuser->channel,0,strrpos($runuser->channel,'-'));
                       } else {
-                        $channel=$runuser['channel'];
+                        $channel=$runuser->channel;
                       }
                       $chanrun=explode("/", $channel);
-                      if($runuser['number']==$number) {
-                        if((count($chanrun)<=2)||((count($chanrun)>2)&&($runuser['extnum']==$puser['extnum']))) {
-                          $userlink[]=&$result['groups'][$groupid]['users'][$runuserkey];
+                      if($runuser->number==$number) {
+                        if((count($chanrun)<=2)||((count($chanrun)>2)&&($runuser->extnum==$puser->extnum))) {
+                          $userlink[]=&$return->groups[$groupid]->users[$runuserkey];
                         }
                       }
                     }
                   }
                 }
                 if(count($userlink)==0) {
-                  $user = &$result['users'][];
-                  $user['online']=false;
-                  $user['id']=$puserkey+1;
-                  $user['number'] = $number;
-                  $user['name'] = $puser['callerid'];
-                  $user['channel'] = $puser['chan'];
-                  $user['extnum'] = $puser['extnum'];
-                  $user['start'] = 0;
-                  $user['failed'] = isset($puser['failed'])&&($puser['failed']==1);
-                  $user['waiting'] = false;
-                  $user['admin'] = false;
-                  $user['marked'] = false;
-                  $user['waitmarked'] = false;
-                  $user['endmarked'] = false;
-                  $user['muted'] = false;
-                  $user['isolated'] = false;
-                  $user['groupid'] = $userslist['groupid'];
-                  $user['group'] = $userslist['group'];
-                  if(isset($confbridgecfg[$puser['profile']])) {
-                    $profile = $confbridgecfg[$puser['profile']];
-                    $user['admin'] = isset($profile['admin'])?($profile['admin']=='yes'):false;
-                    $user['marked'] = isset($profile['marked'])?($profile['marked']=='yes'):false;
-                    $user['waitmarked'] = isset($profile['wait_marked'])?($profile['wait_marked']=='yes'):false;
-                    $user['endmarked'] = isset($profile['end_marked'])?($profile['end_marked']=='yes'):false;
-                    $user['muted'] = isset($profile['startmuted'])?($profile['startmuted']=='yes'):false;
+                  $user = &$return->users[];
+                  $user = new \stdClass();
+                  $user->online=false;
+                  $user->id=$puser->intid;
+                  $user->number = $number;
+                  $user->name = $puser->callerid;
+                  $user->channel = $puser->chan;
+                  $user->extnum = $puser->extnum;
+                  $user->start = 0;
+                  $user->failed = isset($puser->failed)&&($puser->failed==1);
+                  $user->dialing = false;
+                  $user->waiting = false;
+                  $user->admin = false;
+                  $user->marked = false;
+                  $user->waitmarked = false;
+                  $user->endmarked = false;
+                  $user->muted = false;
+                  $user->isolated = false;
+                  $user->groupid = $userslist->groupid;
+                  $user->group = $userslist->group;
+                  $profilename = $puser->profile;
+                  if(isset($ini->$profilename)) {
+                    $profile = $ini->$profilename;
+                    $user->admin = isset($profile->admin)?($profile->admin=='yes'):false;
+                    $user->marked = isset($profile->marked)?($profile->marked=='yes'):false;
+                    $user->waitmarked = isset($profile->wait_marked)?($profile->wait_marked=='yes'):false;
+                    $user->endmarked = isset($profile->end_marked)?($profile->end_marked=='yes'):false;
+                    $user->muted = isset($profile->startmuted)?($profile->startmuted=='yes'):false;
                   }
-                  if(isset($_POST['id'])&&file_exists('/var/spool/asterisk/outgoing/room_'.$_POST['id'].$userslist['group'].'_user_'.($puserkey+1).'.call')&&(filemtime('/var/spool/asterisk/outgoing/room_'.$_POST['id'].$userslist['group'].'_user_'.($puserkey+1).'.call')<=(time()+40))) {
-                    $user['scheduled']=true;
+                  if(isset($request_data->id)&&file_exists('/var/spool/asterisk/outgoing/room_'.$request_data->id.$userslist->group.'_user_'.($puserkey+1).'.call')&&(filemtime('/var/spool/asterisk/outgoing/room_'.$request_data->id.$userslist->group.'_user_'.($puserkey+1).'.call')<=(time()+40))) {
+                    $user->scheduled=true;
                   } else {
-                    $user['scheduled']=false;
+                    $user->scheduled=false;
                   }
                 } else {
                   foreach($userlink as $key => $value) {
                     $user = &$userlink[$key];
-                    if($user['groupid']===false) $user['groupid'] = $userslist['groupid'];
-//error_log('/var/spool/asterisk/outgoing/room_'.$_POST['id'].$user['group'].'_user_'.$user['id'].'.call');
-                    if(isset($_POST['id'])&&isset($user['id'])&&isset($user['group'])&&file_exists('/var/spool/asterisk/outgoing/room_'.$_POST['id'].$user['group'].'_user_'.$user['id'].'.call')&&(filemtime('/var/spool/asterisk/outgoing/room_'.$_POST['id'].$user['group'].'_user_'.$user['id'].'.call')<=(time()+40))) {
-                      $user['scheduled']=true;
+                    if($user->groupid===false) $user->groupid = $userslist->groupid;
+                    if(!isset($user->id)) $user->id = $puser->intid;
+                    if(isset($request_data->id)&&isset($user->id)&&isset($user->group)&&file_exists('/var/spool/asterisk/outgoing/room_'.$request_data->id.$user->group.'_user_'.$user->id.'.call')&&(filemtime('/var/spool/asterisk/outgoing/room_'.$request_data->id.$user->group.'_user_'.$user->id.'.call')<=(time()+40))) {
+                      $user->scheduled=true;
                     } else {
-                      $user['scheduled']=false;
+                      $user->scheduled=false;
                     }
                   }
                 }
@@ -243,226 +243,311 @@ class Module {
               }
             }
           }
-          $ringusers = $confmodule->getRingUsers($_POST['id']);
+          $ringusers = $confmodule->getRingUsers($request_data->id);
           foreach($ringusers as $ruserkey => $ruser) {
             $userkey = null;
-            if(strpos($ruser['channel'],'-')!==false) {
-              $channel=substr($ruser['channel'],0,strrpos($ruser['channel'],'-'));
+            if(strpos($ruser->channel,'-')!==false) {
+              $channel=substr($ruser->channel,0,strrpos($ruser->channel,'-'));
             } else {
-              $channel=$ruser['channel'];
+              $channel=$ruser->channel;
             }
             $chandata=explode("/", $channel);
             $number = $chandata[count($chandata)-1];
-            foreach($result['users'] as $runuserkey => $runuser) {
-              if(strpos($runuser['channel'],'-')!==false) { 
-                $channel=substr($runuser['channel'],0,strrpos($runuser['channel'],'-'));
+            foreach($return->users as $runuserkey => $runuser) {
+              if(strpos($runuser->channel,'-')!==false) { 
+                $channel=substr($runuser->channel,0,strrpos($runuser->channel,'-'));
               } else {
-                $channel=$runuser['channel'];
+                $channel=$runuser->channel;
               }
               $chanrun=explode("/", $channel);
-              if((($ruser['number']==$chanrun[count($chanrun)-1])||($runuser['number']==$number)||($chanrun[count($chanrun)-1]==$number))&&($ruser['extnum']==$runuser['extnum'])) {
+              if((($ruser->number==$chanrun[count($chanrun)-1])||($runuser->number==$number)||($chanrun[count($chanrun)-1]==$number))&&($ruser->extnum==$runuser->extnum)) {
                 $userkey=$runuserkey;
               }
             }
             if($userkey===null) {
-              $user = &$result['users'][];
-              $user['online']=false;
-              $user['scheduled']=false;
-              $user['number'] = $chandata[count($chandata)-1];
-              $user['name'] = $ruser['callerid'];
-              $user['channel'] = $ruser['channel'];
-              $user['extnum'] = $ruser['extnum'];
-              $user['start'] = 0;
-              $user['waiting'] = false;
-              $user['failed'] = false;
-              $user['admin'] = false;
-              $user['marked'] = false;
-              $user['waitmarked'] = false;
-              $user['endmarked'] = false;
-              $user['muted'] = false;
-              if(isset($confbridgecfg[$ruser['profile']])) {
-                $profile = $confbridgecfg[$ruser['profile']];
-                $user['admin'] = isset($profile['admin'])?($profile['admin']=='yes'):false;
-                $user['marked'] = isset($profile['marked'])?($profile['marked']=='yes'):false;
-                $user['waitmarked'] = isset($profile['wait_marked'])?($profile['wait_marked']=='yes'):false;
-                $user['endmarked'] = isset($profile['end_marked'])?($profile['end_marked']=='yes'):false;
-                $user['muted'] = isset($profile['startmuted'])?($profile['startmuted']=='yes'):false;
+              $user = &$return->users[];
+              $user = new \stdClass();
+              $user->online=false;
+              $user->scheduled=false;
+              $user->number = $chandata[count($chandata)-1];
+              $user->name = $ruser->callerid;
+              $user->channel = $ruser->channel;
+              $user->extnum = $ruser->extnum;
+              $user->start = 0;
+              $user->waiting = false;
+              $user->failed = false;
+              $user->admin = false;
+              $user->marked = false;
+              $user->waitmarked = false;
+              $user->endmarked = false;
+              $user->muted = false;
+              $user->groupid = '';
+              $profilename = $ruser->profile;
+              if(isset($ini->$profilename)) {
+                $profile = $ini->$profilename;
+                $user->admin = isset($profile->admin)?($profile->admin=='yes'):false;
+                $user->marked = isset($profile->marked)?($profile->marked=='yes'):false;
+                $user->waitmarked = isset($profile->wait_marked)?($profile->wait_marked=='yes'):false;
+                $user->endmarked = isset($profile->end_marked)?($profile->end_marked=='yes'):false;
+                $user->muted = isset($profile->startmuted)?($profile->startmuted=='yes'):false;
               }
-              $user['dialing']=true;
+              $user->dialing=true;
             } else {
-              $user = &$result['users'][$userkey];
-              $user['dialing']=true;
-              $user['channel']=$ruser['channel'];
+              $user = &$return->users[$userkey];
+              $user->dialing=true;
+              $user->channel=$ruser->channel;
             }
           }
-          foreach($result['users'] as $k => $v) {
-            if(preg_match('/(.*)\((.*)\).*/',$result['users'][$k]['name'],$match)) {
-              $result['users'][$k]['name']=$match[1];
-              $result['users'][$k]['number']=$result['users'][$k]['number'].' ('.$match[2].')';
+          foreach($return->users as $k => $v) {
+            if(strpos($return->users[$k]->channel,'Local/')===0) {
+              $chaninfo = explode('@', substr($return->users[$k]->channel, 6));
+              if($return->users[$k]->online||$return->users[$k]->dialing) $chaninfo[1] = substr($chaninfo[1], 0, strrpos($chaninfo[1], '-'));
+              if(!$abmodule) $abmodule = getModuleByClass('addressbook\AddressBook');
+              if($abmodule) {
+                $contact = $abmodule->getContact(substr($chaninfo[1], 3), $chaninfo[0]);
+                if($contact) {
+                  $return->users[$k]->number = implode(', ', $contact->numbers);
+                  $return->users[$k]->numbers = $contact->numbers;
+                  $return->users[$k]->channels = $contact->channels;
+                }
+              }
+            } elseif(strpos($return->users[$k]->number, '@ab-')!==false) {
+              $chaninfo = explode('@', $return->users[$k]->number);
+              if(!$abmodule) $abmodule = getModuleByClass('addressbook\AddressBook');
+              if($abmodule) {
+                $contact = $abmodule->getContact(substr($chaninfo[1], 3), $chaninfo[0]);
+                if($contact) {
+                  $return->users[$k]->number = implode(', ', $contact->numbers);             
+                  $return->users[$k]->numbers = $contact->numbers;
+                  $return->users[$k]->channels = $contact->channels;
+                }
+              }
             }
-          }
-          foreach($result['groups'] as $groupid => $group) {
-            foreach($group['users'] as $runuserkey => $runuser) {
-              if(preg_match('/(.*)\((.*)\).*/',$runuser['name'],$match)) {
-                $result['groups'][$groupid]['users'][$runuserkey]['name']=$match[1];
-                $result['groups'][$groupid]['users'][$runuserkey]['number']=$runuser['number'].' ('.$match[2].')';
+            if(preg_match('/(.*)\((.*)\).*/',$return->users[$k]->name,$match)) {
+              $return->users[$k]->name=$match[1];
+              if(strpos($return->users[$k]->number, $match[2])!==false) {
+                $return->users[$k]->number = str_replace($match[2], '<b>'.$match[2].'</b>', $return->users[$k]->number);
+              } else {
+                $return->users[$k]->number=$return->users[$k]->number.' ('.$match[2].')';
               }
             }
           }
-          usort($result['users'], array(__CLASS__, "orderuser"));
+          foreach($return->groups as $groupid => $group) {
+            foreach($group->users as $runuserkey => $runuser) {
+              if(strpos($return->groups[$groupid]->users[$runuserkey]->channel,'Local/')===0) {
+                $chaninfo = explode('@', substr($return->groups[$groupid]->users[$runuserkey]->channel, 6));
+                if($return->groups[$groupid]->users[$runuserkey]->online||$return->groups[$groupid]->users[$runuserkey]->dialing) $chaninfo[1] = substr($chaninfo[1], 0, strrpos($chaninfo[1], '-'));
+                if(!$abmodule) $abmodule = getModuleByClass('addressbook\AddressBook');
+                if($abmodule) {
+                  $contact = $abmodule->getContact(substr($chaninfo[1], 3), $chaninfo[0]);
+                  if($contact) {
+                    $return->groups[$groupid]->users[$runuserkey]->number = implode(', ', $contact->numbers);
+                    $return->groups[$groupid]->users[$runuserkey]->numbers = $contact->numbers;
+                    $return->groups[$groupid]->users[$runuserkey]->channels = $contact->channels;
+                  }  
+                }
+              } elseif(strpos($return->groups[$groupid]->users[$runuserkey]->number,'@ab-')!==false) {
+                $chaninfo = explode('@', $return->groups[$groupid]->users[$runuserkey]->number);
+                if(!$abmodule) $abmodule = getModuleByClass('addressbook\AddressBook');
+                if($abmodule) {
+                  $contact = $abmodule->getContact(substr($chaninfo[1], 3), $chaninfo[0]);
+                  if($contact) {
+                    $return->groups[$groupid]->users[$runuserkey]->number = implode(', ', $contact->numbers);
+                    $return->groups[$groupid]->users[$runuserkey]->numbers = $contact->numbers;
+                    $return->groups[$groupid]->users[$runuserkey]->channels = $contact->channels;
+                  }  
+                }
+              }
+              if(preg_match('/(.*)\((.*)\).*/',$runuser->name,$match)) {
+                $return->group[$groupid]->users[$runuserkey]->name=$match[1];
+                if(strpos($return->groups[$groupid]->users[$runuserkey]->number, $match[2])!==false) {
+                  $return->groups[$groupid]->users[$runuserkey]->number = str_replace($match[2], '<b>'.$match[2].'</b>', $return->groups[$groupid]->users[$runuserkey]->number);
+                } else {
+                  $return->groups[$groupid]->users[$runuserkey]->number=$runuser->number.' ('.$match[2].')';
+                }
+              }
+            }
+          }
+          usort($return->users, array(__CLASS__, "orderuser"));
         }
-        if(checkPriv('dialing')) $result['disallowcallout']=false;
-        $cache->set('room_'.str_replace(' ','_',$_POST['id']),$result,30);
+        if(self::checkPriv('dialing')) $return->disallowcallout=false;
+        $this->cache->set('room_'.str_replace(' ','_',$request_data->id), $return,30);
+        $result = self::returnResult($return);
       } break;
       case "pin": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $confmodule->setPin($_POST['room'],$_POST['pin']);
-          $result['pin']=$_POST['pin'];
+          $confmodule->setPin($request_data->room,$request_data->pin);
+          $result=self::returnResult($request_data->pin);
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "lock": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $confmodule->lockRoom($_POST['room']);
-          $result['status']='locked';
+          $confmodule->lockRoom($request_data->room);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "unlock": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $confmodule->unlockRoom($_POST['room']);
-          $result['status']='unlocked';
+          $confmodule->unlockRoom($request_data->room);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "mute": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          if(isset($_POST['users'])) {
-            foreach($_POST['users'] as $user) $confmodule->muteRoom($_POST['room'], $user);
+          if(isset($request_data->users)) {
+            foreach($request_data->users as $user) $confmodule->muteRoom($request_data->room, $user);
           } else
-            $confmodule->muteRoom($_POST['room']);
-          $result['status']='muted';
+            $confmodule->muteRoom($request_data->room);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "unmute": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          if(isset($_POST['users'])) {
-            foreach($_POST['users'] as $user) $confmodule->unmuteRoom($_POST['room'], $user);
-          } else
-            $confmodule->unmuteRoom($_POST['room']);
-          $result['status']='unmuted';
+          if(isset($request_data->users)) {
+            foreach($request_data->users as $user) $confmodule->unmuteRoom($request_data->room, $user);
+          } else 
+            $confmodule->unmuteRoom($request_data->room);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "record": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $confmodule->startRecordRoom($_POST['room']);
-          $result['status']='startrecord';
+          $confmodule->startRecordRoom($request_data->room);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "unrecord": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $confmodule->stopRecordRoom($_POST['room']);
-          $result['status']='stoprecord';
+          $confmodule->stopRecordRoom($request_data->room);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "kick": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $users=$_POST['users'];
-          $confmodule->kickUsers($_POST['room'],$users);
-          $result['status']='done';
+          $users=$request_data->users;
+          $confmodule->kickUsers($request_data->room, $users);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "isolate": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          foreach($_POST['users'] as $user) $confmodule->isolateUser($_POST['room'],$user);
-          $result['status']='done';
+          foreach($request_data->users as $user) $confmodule->isolateUser($request_data->room,$user);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "merge": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $confmodule->mergeUsers($_POST['room'],$_POST['users']);
-          $result['status']='done';
+          $confmodule->mergeUsers($request_data->room,$request_data->users);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "invite": {
-        if(in_array('dialing', $permissions['privs'])) {
-          $confmodule = null;
-          foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        if(self::checkPriv('dialing')) {
+          $confmodule = new \confbridge\ConfbridgeModule();
           if($confmodule) {
-            $confmodule->inviteUser($_POST['room'], $_POST['room_profile'], $_POST['profile'], $_POST['menu'], $_POST['channel'], $_POST['callerid'], $_POST['extendnum'], $_POST['delay']);
-            $result['status']='done';
+            $confmodule->inviteUser($request_data->room, $request_data->room_profile, $request_data->profile, $request_data->menu, $request_data->channel, $request_data->callerid, $request_data->extendnum, $request_data->delay);
+            $result = self::returnSuccess();
+          } else {
+            $result = self::returnError('danger', 'Модуль конференц связи поврежден');
           }
+        } else {
+          $result = self::returnError('danger', 'Отказано в доступе');
+        }
+      } break;
+      case "setvolume": {
+        $confmodule = new \confbridge\ConfbridgeModule();
+        if($confmodule) {
+          $user=$request_data->user;
+          $confmodule->setUserVolume($request_data->room, $user, $request_data->volumein, $request_data->volumeout);
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "start": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $result['status']='done';
-          $confmodule->cancelPersistentRoom($_POST['room']);
-          if(isset($_POST['users'])&&(count($_POST['users'])>0)) {
-            foreach($_POST['users'] as $user) {
-              $confmodule->callPersistentRoomUser($_POST['room'],$user['id'],$user['groupid']);
+          $result = self::returnSuccess();
+          $confmodule->cancelPersistentRoom($request_data->room);
+          if(is_array($request_data->users)&&(count($request_data->users)>0)) {
+            foreach($request_data->users as $user) {
+              $confmodule->callPersistentRoomUser($request_data->room, $user->id, $user->groupid);
             }
           } else {
-            if(!$confmodule->startPersistentRoom($_POST['room'])) $result['status']='noauto';
+            if(!$confmodule->startPersistentRoom($request_data->room)) $result = self::returnError('warning', 'Нет ни одного участника комнаты с автоматическим вызовом');
           }
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "call": {
-        $confmodule = null;
-        foreach(getModulesByNameSpace('confbridge') as $module) $confmodule=$module;
+        $confmodule = new \confbridge\ConfbridgeModule();
         if($confmodule) {
-          $confmodule->cancelPersistentRoom($_POST['room']);
-          $confmodule->callPersistentRoomUser($_POST['room'],$_POST['user_id'],$_POST['group_id']);
-          $result['status']='done';
+          $confmodule->cancelPersistentRoom($request_data->room);
+          if(isset($request_data->channel)) {
+            $confmodule->callPersistentRoomUser($request_data->room, $request_data->user_id, $request_data->group_id, $request_data->channel);
+          } else {
+            $confmodule->callPersistentRoomUser($request_data->room, $request_data->user_id, $request_data->group_id);
+          }
+          $result = self::returnSuccess();
+        } else {
+          $result = self::returnError('danger', 'Модуль конференц связи поврежден');
         }
       } break;
       case "users": {
-        $result = array();
-        $result['users'] = getAsteriskUsers();
-        return $result;
+        $result = self::returnResult(self::getAsteriskPeers());
       } break;
       case "user-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/user']->json();
+        $module = new \confbridge\UserSettings();
+        $result=$module->json($request, $request_data);
       } break;
       case "menu-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/menu']->json();
+        $module = new \confbridge\MenuSettings();
+        $result=$module->json($request, $request_data);
       } break;
       case "room-profiles": {
-        global $webmodules;
-        $result=$webmodules['settings/roomprofiles/room']->json();
+        $module = new \confbridge\RoomSettings();
+        $result=$module->json($request, $request_data);
       } break;
       case "events": {
-        global $webmodules;
-        $result=$webmodules['manage/dashboard']->json();
+        $module = new \core\DashboardManage();
+        $result=$module->json($request, $request_data);
       } break;
     }
     return $result;
   }
 
   public function scripts() {
-    global $permissions;
-    global $location;
     $time=time();
     ?>
     <script>
@@ -478,40 +563,40 @@ class Module {
       var allowcallout = true;
       var active = false;
       var servertime = new moment().unix()-<?=$time?>;
-      console.log(servertime);
+
       function updateRooms() {
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=rooms', dataType: 'json', data:{}}).done(function(data) {
+        sendRequest('rooms').success(function(data) {
           var hasactive=false;
           var items=[];
-          if(data.rooms.length) {
-            for(var i = 0; i < data.rooms.length; i++) {
+          if(data.length) {
+            for(var i = 0; i < data.length; i++) {
               var badgeclass='success';
               var cardclass='';
-              if(data.rooms[i].number==id) hasactive=true;
-              if(data.rooms[i].active) {
+              if(data[i].number==id) hasactive=true;
+              if(data[i].active) {
                 cardclass='success';
                 badgeclass='secondary';
               }
-              if(data.rooms[i].avail!=0) {
-                if(data.rooms[i].count>(data.rooms[i].avail*0.65)) badgeclass='warning';
-                if(data.rooms[i].count>(data.rooms[i].avail*0.9)) badgeclass='danger';
+              if(data[i].avail!=0) {
+                if(data[i].count>(data[i].avail*0.65)) badgeclass='warning';
+                if(data[i].count>(data[i].avail*0.9)) badgeclass='danger';
               }
-              items.push({id: data.rooms[i].number, class: cardclass, count: data.rooms[i].count, max: data.rooms[i].avail, active: data.rooms[i].number==id, title: data.rooms[i].number, badgeclass: badgeclass});
+              items.push({id: data[i].number, class: cardclass, count: data[i].count, max: data[i].avail, active: data[i].number==id, title: data[i].number, badgeclass: badgeclass});
             }
           };
           rightsidebar_set('#sidebarRightCollapse', items);
           if(!hasactive) {
             var room=$('#confbridge-data');
             room.addClass('invisible');
-            window.history.pushState(id, $('title').html(), '/<?=$location?>');
+            window.history.pushState(id, $('title').html(), '/'+urilocation);
             id=0;
-            for(var i = 0; i < data.rooms.length; i++) {
-              if(data.rooms[i].active) {
-                id=data.rooms[i].number;
+            for(var i = 0; i < data.length; i++) {
+              if(data[i].active) {
+                id=data[i].number;
                 break;
               }
             }
-            if(id==0) id=data.rooms[0].number;
+            if(id==0) id=data[0].number;
           }
           if(id!=0) updateRoom();
         });
@@ -520,14 +605,14 @@ class Module {
       function updateRoom() {
         needupdateroom=false;
         clearTimeout(updateTimeout);
-        if(id!=0) $.ajax({ type: 'POST', url: '/<?=$location?>?json=room', dataType: 'json', data:{id: id}}).done(function(data) {
+        if(id!=0) sendRequest('room', {id: id}).success(function(data) {
           if(data.number !== undefined) {
             rightsidebar_activate('#sidebarRightCollapse', id);
             readonly=data.readonly;
             allowcallout=!data.disallowcallout;
             active=data.active;
             room_profile=data.profile;
-            window.history.pushState(id, $('title').html(), '/<?=$location?>?id='+id);
+            window.history.pushState(id, $('title').html(), '/'+urilocation+'?id='+id);
             var rooms=$('#confbridge-list');
             rooms.children().removeClass('active');
             rooms.find('#room-'+id.split(' ').join('_')).addClass('active');
@@ -558,13 +643,21 @@ class Module {
                 if(data.users[i].muted) muted+=1;
                 if(data.users[i].online) online+=1;
                 data.users[i].hold=false;
-                data.users[i].talk=false;
+                var processtalk=true; //update for asterisk 13.21 or above
+                if(typeof data.users[i].talk != 'undefined') {
+                   processtalk=false;
+                }
+                if(processtalk) {
+                  data.users[i].talk=false;
+                }
                 data.users[i].selected=false;
                 for(var j = 0; j < roomusers.list.length; j++) {
                   if((data.users[i].channel==roomusers.list[j].channel)&&(data.users[i].extnum==roomusers.list[j].extnum)) {
                     oldroomusers++;
                     data.users[i].hold=roomusers.list[j].hold;
-                    data.users[i].talk=roomusers.list[j].talk;
+                    if(processtalk) {
+                      data.users[i].talk=roomusers.list[j].talk;
+                    }
                     data.users[i].selected=roomusers.list[j].selected;
                     if(data.users[i].isolated||data.users[i].muted) data.users[i].talk=false;
                   }
@@ -579,14 +672,22 @@ class Module {
               for(var i = 0; i < data.groups[j].users.length; i++) {
                 currentuserstotal++;
                 data.groups[j].users[i].hold=false;
-                data.groups[j].users[i].talk=false;
+                var processtalk=true; //update for asterisk 13.21 or above
+                if(typeof data.groups[j].users[i].talk != 'undefined') {
+                   processtalk=false;
+                }
+                if(processtalk) {
+                  data.groups[j].users[i].talk=false;
+                }
                 data.groups[j].users[i].selected=false;
                 for(var m = 0; m < roomusers.groups.length; m++) {
                   for(var k = 0; k < roomusers.groups[m].users.length; k++) {
                     if(data.groups[j].users[i].channel==roomusers.groups[m].users[k].channel) {
                       currentusers++;
                       data.groups[j].users[i].hold=roomusers.groups[m].users[k].hold;
-                      data.groups[j].users[i].talk=roomusers.groups[m].users[k].talk;
+                      if(processtalk) {
+                        data.groups[j].users[i].talk=roomusers.groups[m].users[k].talk;
+                      }
                       data.groups[j].users[i].selected=roomusers.groups[m].users[k].selected;
                     }
                   }
@@ -682,7 +783,7 @@ class Module {
               try {
                 var channel = roomusers.groups[j].users[i].channel;
                 if(roomusers.groups[j].users[i].extnum!='') channel += 'P'+roomusers.groups[j].users[i].extnum;
-                group.querySelector('#subuser-'+channel);
+                userentry=group.querySelector('[id="subuser-'+channel+'"]');
               } catch (err) {
                 userentry = null;
               }
@@ -713,9 +814,9 @@ class Module {
                 usertext=usertext.nextSibling.nextSibling;
                 var numbertext = roomusers.groups[j].users[i].number;
                 if(roomusers.groups[j].users[i].extnum!='') numbertext += 'P'+roomusers.groups[j].users[i].extnum;
-                if(usertext.textContent!=numbertext) usertext.textContent=numbertext;
+                if(usertext.innerHTML!=numbertext) usertext.innerHTML=numbertext;
                 usertext=usertext.nextSibling;
-                if(usertext.textContent!=('<'+roomusers.groups[j].users[i].number+'>')) usertext.textContent='<'+roomusers.groups[j].users[i].number+'>';
+                if(usertext.innerHTML!=('<'+roomusers.groups[j].users[i].number+'>')) usertext.innerHTML='<'+roomusers.groups[j].users[i].number+'>';
               } else {
                 usercard=userentry.firstChild;
                 usercard.classList.remove('bg-secondary');
@@ -730,7 +831,7 @@ class Module {
                 numberarea=userentry.querySelector('#number');
                 var numbertext = roomusers.groups[j].users[i].number;
                 if(roomusers.groups[j].users[i].extnum!='') numbertext += 'P'+roomusers.groups[j].users[i].extnum;
-                if(numberarea.textContent!=numbertext) numberarea.textContent=numbertext;
+                if(numberarea.innerHTML!=numbertext) numberarea.innerHTML=numbertext;
 
                 iconhold=usercard.querySelector('#icon-hold');
                 iconduplex=usercard.querySelector('#icon-duplex');
@@ -759,7 +860,7 @@ class Module {
             try {
               var channel=roomusers.list[i].channel.replace(/\//g,'\\/');
               if(roomusers.list[i].extnum!='') channel+='P'+roomusers.list[i].extnum;
-              var userentry=users.querySelector('#user-'+channel);
+              var userentry=users.querySelector('[id="user-'+channel+'"]');
             } catch (err) {
               userentry = null;
             }
@@ -821,9 +922,9 @@ class Module {
               usertext=usertext.nextSibling.nextSibling;
               var usernumber=roomusers.list[i].number;
               if(roomusers.list[i].extnum!='') usernumber+='P'+roomusers.list[i].extnum;
-              if(usertext.textContent!=usernumber) usertext.textContent=usernumber;
+              if(usertext.innerHTML!=usernumber) usertext.innerHTML=usernumber;
               usertext=usertext.nextSibling;
-              if(usertext.textContent!=('<'+usernumber+'>')) usertext.textContent='<'+usernumber+'>';
+              if(usertext.innerHTML!=('<'+usernumber+'>')) usertext.innerHTML='<'+usernumber+'>';
 
               if(roomusers.list[i].online) { //online user
                 if(roomusers.list[i].selected) {
@@ -909,7 +1010,7 @@ class Module {
               }
               var usernumber = roomusers.list[i].number;
               if(roomusers.list[i].extnum!='') usernumber+='P'+roomusers.list[i].extnum;
-              if(numberarea.textContent!=usernumber) numberarea.textContent=usernumber;
+              if(numberarea.innerHTML!=usernumber) numberarea.innerHTML=usernumber;
 
               iconpause=usercard.querySelector('#icon-pause');
               iconhold=usercard.querySelector('#icon-hold');
@@ -1113,7 +1214,7 @@ class Module {
                 numberarea.classList.add('badge-pill');
                 var usernumber=roomusers.groups[j].users[i].number;
                 if(roomusers.groups[j].users[i].extnum!='') usernumber+='P'+roomusers.groups[j].users[i].extnum;
-                numberarea.textContent=usernumber;
+                numberarea.innerHTML=usernumber;
                 numberarea.id='number';
                 cardheader.appendChild(numberarea);
 
@@ -1147,6 +1248,7 @@ class Module {
 
                 cardheader.appendChild(usertime);
                 if(!readonly) $(cardheader).contextMenu({menuSelector: "#cardContextMenu", group: roomusers.groups[j].number, user: roomusers.groups[j].users[i].channel, menuOpen: function(invokedOn) {
+                  cleanMenu();
                   invokedOn.find('#menu-mute').hide();
                   invokedOn.find('#menu-unmute').hide();
                   invokedOn.find('#menu-hold').hide();
@@ -1154,6 +1256,8 @@ class Module {
                   invokedOn.find('#menu-kick').hide();
                   invokedOn.find('#menu-return').show();
                   invokedOn.find('#menu-returnall').show();
+                  invokedOn.find('#menu-volumein').hide();
+                  invokedOn.find('#menu-volumeout').hide();
                   invokedOn.find('#menu-call').hide();
                   return true;
                 }, menuSelected: function(invokedOn, selectedMenu) {
@@ -1315,7 +1419,7 @@ class Module {
               numberarea.classList.add('badge-pill');
               var usernumber=roomusers.list[i].number;
               if(roomusers.list[i].extnum!='') usernumber+='P'+roomusers.list[i].extnum;
-              numberarea.textContent=usernumber;
+              numberarea.innerHTML=usernumber;
               numberarea.id='number';
               cardheader.appendChild(numberarea);
 
@@ -1440,6 +1544,7 @@ class Module {
                 usertime.classList.add('hidden');
               }
               if(!readonly) $(cardheader).contextMenu({menuSelector: "#cardContextMenu", user: roomusers.list[i].channel, menuOpen: function(invokedOn) {
+                cleanMenu();
                 var channel = invokedOn.data("user");
                 var i = 0;
                 for(var j=0; j<roomusers.list.length; j++) {
@@ -1448,9 +1553,26 @@ class Module {
                     break;
                   }
                 }
+                invokedOn.find('#menu-volumein > div > button.dropdown-item').removeClass('active');
+                invokedOn.find('#menu-volumeout > div > button.dropdown-item').removeClass('active');
                 if(roomusers.list[i].online) { //online user
                  invokedOn.find('#menu-mute').hide();
                  invokedOn.find('#menu-unmute').hide();
+                 if(typeof roomusers.list[i].volumein != 'undefined') {
+                  let volumein = roomusers.list[i].volumein;
+                  let volumeout = roomusers.list[i].volumeout;
+                  if(volumein>0) volumein = 'p'+volumein;
+                  else if(volumein==0) volumein = '0';
+                  else volumein = 'm'+(volumein*-1);
+                  if(volumeout>0) volumeout = 'p'+volumeout;
+                  else if(volumeout==0) volumeout = '0';
+                  else volumeout = 'm'+(volumeout*-1);
+                  invokedOn.find('#menu-volumein').show().find('div > button.dropdown-item[id=volin-'+volumein+']').addClass('active');
+                  invokedOn.find('#menu-volumeout').show().find('div > button.dropdown-item[id=volout-'+volumeout+']').addClass('active');;
+                 } else {
+                  invokedOn.find('#menu-volumein').hide();
+                  invokedOn.find('#menu-volumeout').hide();
+                 }
                  if(roomusers.list[i].muted) {
                    invokedOn.find('#menu-unmute').show();
                  } else {
@@ -1467,8 +1589,13 @@ class Module {
                  invokedOn.find('#menu-return').hide();
                  invokedOn.find('#menu-returnall').hide();
                  invokedOn.find('#menu-call').hide();
+                 if(allowcallout||active) {
+                   addMenuCalls(roomusers.list[i]);
+                 }
                 } else { //persistent offline user
                  if(roomusers.list[i].dialing) {
+                   invokedOn.find('#menu-volumein').hide();
+                   invokedOn.find('#menu-volumeout').hide();
                    invokedOn.find('#menu-mute').hide();
                    invokedOn.find('#menu-unmute').hide();
                    invokedOn.find('#menu-hold').hide();
@@ -1477,8 +1604,13 @@ class Module {
                    invokedOn.find('#menu-return').hide();
                    invokedOn.find('#menu-returnall').hide();
                    invokedOn.find('#menu-call').hide();
+                   if(allowcallout||active) {
+                     addMenuCalls(roomusers.list[i]);
+                   }
                  } else {
                    if(roomusers.list[i].scheduled) {
+                     invokedOn.find('#menu-volumein').hide();
+                     invokedOn.find('#menu-volumeout').hide();
                      invokedOn.find('#menu-mute').hide();
                      invokedOn.find('#menu-unmute').hide();
                      invokedOn.find('#menu-hold').hide();
@@ -1487,7 +1619,12 @@ class Module {
                      invokedOn.find('#menu-return').hide();
                      invokedOn.find('#menu-returnall').hide();
                      invokedOn.find('#menu-call').hide();
+                     if(allowcallout||active) {
+                       addMenuCalls(roomusers.list[i]);
+                     }
                    } else {
+                     invokedOn.find('#menu-volumein').hide();
+                     invokedOn.find('#menu-volumeout').hide();
                      invokedOn.find('#menu-mute').hide();
                      invokedOn.find('#menu-unmute').hide();
                      invokedOn.find('#menu-hold').hide();
@@ -1497,6 +1634,7 @@ class Module {
                      invokedOn.find('#menu-returnall').hide();
                      if(allowcallout||active) {
                        invokedOn.find('#menu-call').show();
+                       addMenuCalls(roomusers.list[i]);
                      } else {
                        invokedOn.find('#menu-call').hide();
                        return false;
@@ -1507,22 +1645,40 @@ class Module {
                 return true;
               }, menuSelected: function(invokedOn, selectedMenu) {
                 var channel = invokedOn.data("user");
-                switch(selectedMenu.get(0).id) {
-                  case 'menu-call': {
-                    var i = 0;
-                    for(var j=0; j<roomusers.list.length; j++) {
-                      if(roomusers.list[j].channel==channel) {
-                        i=j;
-                        break;
+                if(selectedMenu.get(0).id.indexOf("vol")===0) {
+                  let mode = selectedMenu.get(0).id.split('-')[0].substr(3);
+                  setUserVolume(channel, mode, selectedMenu.get(0).textContent);
+                } else {
+                  switch(selectedMenu.get(0).id) {
+                    case 'menu-call': {
+                      var i = 0;
+                      for(var j=0; j<roomusers.list.length; j++) {
+                        if(roomusers.list[j].channel==channel) {
+                          i=j;
+                          break;
+                        }
+                      }
+                      callRoomUser(roomusers.list[i].id, roomusers.list[i].groupid);
+                    } break;
+                    case 'menu-mute': muteRoom('', channel); break;
+                    case 'menu-unmute': muteRoom('un', channel); break;
+                    case 'menu-hold': isolateUser(channel); break;
+                    case 'menu-unhold': isolateUser(channel); break;
+                    case 'menu-kick': kickUsers([channel], id); break;
+                    default: {
+                      if(selectedMenu.get(0).id.indexOf('menu-call-')===0) {
+                        let r = selectedMenu.get(0).id.substr(10);
+                        var i = 0;
+                        for(var j=0; j<roomusers.list.length; j++) {
+                          if(roomusers.list[j].channel==channel) {
+                            i=j;
+                            break;
+                          }
+                        }
+                        callRoomUser(roomusers.list[i].id, roomusers.list[i].groupid, roomusers.list[i].channels[r]);
                       }
                     }
-                    callRoomUser(roomusers.list[i].id, roomusers.list[i].groupid);
-                  } break;
-                  case 'menu-mute': muteRoom('', channel); break;
-                  case 'menu-unmute': muteRoom('un', channel); break;
-                  case 'menu-hold': isolateUser(channel); break;
-                  case 'menu-unhold': isolateUser(channel); break;
-                  case 'menu-kick': kickUsers([channel], id); break;
+                  }
                 }
               }});
             }
@@ -1538,6 +1694,7 @@ class Module {
           }
           for(var i = 0; i < groups.length; i++) {
             if(!readonly) $(groups[i].group).contextMenu({menuSelector: "#cardContextMenu", group: groups[i].groupid, user: 0, menuOpen: function(invokedOn) {
+              cleanMenu();
               invokedOn.find('#menu-call').hide();
               invokedOn.find('#menu-mute').hide();
               invokedOn.find('#menu-unmute').hide();
@@ -1581,6 +1738,8 @@ class Module {
               }
               invokedOn.find('#menu-return').hide();
               invokedOn.find('#menu-returnall').hide();
+              invokedOn.find('#menu-volumein').hide();
+              invokedOn.find('#menu-volumeout').hide();
               return true;
             }, menuSelected: function(invokedOn, selectedMenu) {
               var j = invokedOn.data("group");
@@ -1642,6 +1801,43 @@ class Module {
         updateUsersTimeout = setTimeout(updateRoomUsers,1000);
       }
 
+      function cleanMenu() {
+        let menu = document.querySelector('#cardContextMenu');
+        let menucall = menu.querySelector('#menu-call');
+        let next = menucall.nextSibling;
+        while(next) {
+          menucall = next;
+          next = next.nextSibling;
+          menu.removeChild(menucall);
+        }
+      }
+
+      function addMenuCalls(user) {
+        if(typeof user.channels !== 'undefined') {
+          let menu = document.querySelector('#cardContextMenu');
+          for(let j in user.channels) {
+            let canadd = true;
+            for(let i in roomusers.list) {
+              if((roomusers.list[i].online||roomusers.list[i].dialing||roomusers.list[i].scheduled)&&(roomusers.list[i].channel.indexOf(user.channels[j])===0)) {
+                canadd = false;
+                break;
+              }
+            }
+            if(canadd) {
+              let btn = document.createElement('button');
+              btn.className = 'dropdown-item text-success pl-3 pr-3';
+              btn.style.filter = 'opacity(60%)';
+              btn.id = 'menu-call-'+j;
+              let span = document.createElement('span');
+              span.className =  '';
+              btn.append(span);
+              btn.innerHTML = '<span class="inline-icon icon-ring-success"></span>' + user.numbers[j];
+              menu.appendChild(btn);
+            }
+          }
+        }
+      }
+
       function loadRoom(aid) {
         id=aid;
         roomusers.list=[];
@@ -1676,15 +1872,17 @@ class Module {
           }
         }
         if(selectedusers.length>0) {
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json=kick', dataType: 'json', data:{room: room, users: selectedusers}}).done(function(data) {
+          sendRequest('kick', {room: room, users: selectedusers}).success(function() {
+            return false;
           });
         }
       }
 
       function isolateUser(user) {
         if(!Array.isArray(user)) user=[user];
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=isolate', dataType: 'json', data:{room: id, users: user}}).done(function(data) {
+        sendRequest('isolate', {room: id, users: user}).success(function() {
           updateRoom();
+          return false;
         });
       }
 
@@ -1698,9 +1896,10 @@ class Module {
           }
         }
         if(selected) {
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json=merge', dataType: 'json', data:{room: id, users: mergeusers}}).done(function(data) {
+          sendRequest('merge', {room: id, users: mergeusers}).success(function() {
             unselectAll();
             updateRoomUsers();
+            return false;
           });
         }
       }
@@ -1743,8 +1942,9 @@ class Module {
           }
         }
         if(selected) {
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json=unmute', dataType: 'json', data:{room: id, users: isolateusers}}).done(function(data) {
+          sendRequest('unmute', {room: id, users: isolateusers}).success(function() {
             updateRoom();
+            return false;
           });
         }
       }
@@ -1759,8 +1959,9 @@ class Module {
           }
         }
         if(selected) {
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json=mute', dataType: 'json', data:{room: id, users: isolateusers}}).done(function(data) {
+          sendRequest('mute', {room: id, users: isolateusers}).success(function() {
             updateRoom();
+            return false;
           });
         }
       }
@@ -1772,8 +1973,9 @@ class Module {
             callusers.push({id: roomusers.list[i].id, groupid: roomusers.list[i].groupid});
           }
         }
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=start', dataType: 'json', data:{room: id, users: callusers}}).done(function(data) {
+        sendRequest('start', {room: id, users: callusers}).success(function() {
           updateRoom();
+          return false;
         });
       }
 
@@ -1787,6 +1989,28 @@ class Module {
         kickUsers(kicking, id);
       }
 
+      function setUserVolume(user, mode, volume) {
+        let volumein = 0;
+        let volumeout = 0;
+        for(var i = 0; i < roomusers.list.length; i++) {
+          if(roomusers.list[i].online) {
+            if(roomusers.list[i].channel == user) {
+              volumein = roomusers.list[i].volumein;
+              volumeout = roomusers.list[i].volumein;
+            }
+          }
+        }
+        if(mode == 'in') {
+          volumein = volume;
+        } else {
+          volumeout = volume;
+        }
+        sendRequest('setvolume', {room: id, user: user, volumein: volumein, volumeout: volumeout}).success(function() {
+          updateRoom();
+          return false;
+        });
+      }
+
       function lockRoom(btn) {
         var selected = false;
         var isolateusers = []
@@ -1797,8 +2021,9 @@ class Module {
           }
         }
         if(!selected) {
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json='+($(btn).hasClass('active')?'un':'')+'lock', dataType: 'json', data:{room: id}}).done(function(data) {
+          sendRequest(($(btn).hasClass('active')?'un':'')+'lock', {room: id}).success(function() {
             updateRoom();
+            return false;
           });
         } else {
           isolateUser(isolateusers);
@@ -1817,8 +2042,9 @@ class Module {
           }
         }
         if(selected==0||(typeof user != 'undefined')) {
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json='+((btn=='un'||$(btn).hasClass('active'))?'un':'')+'mute', dataType: 'json', data:{room: id, users: [user]}}).done(function(data) {
+          sendRequest(((btn=='un'||$(btn).hasClass('active'))?'un':'')+'mute', {room: id, users: [user]}).success(function() {
             updateRoom();
+            return false;
           });
         } else {
           for(var i = 0; i < roomusers.list.length; i++) {
@@ -1826,16 +2052,18 @@ class Module {
               isolateusers.push(roomusers.list[i].channel);
             }
           }
-          $.ajax({ type: 'POST', url: '/<?=$location?>?json='+((muted==selected)?'un':'')+'mute', dataType: 'json', data:{room: id, users: isolateusers}}).done(function(data) {
+          sendRequest(((muted==selected)?'un':'')+'mute', {room: id, users: isolateusers}).success(function() {
             updateRoom();
             unselectAll();
+            return false;
           });
         }
       }
 
       function recordRoom(btn) {
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json='+($(btn).hasClass('active')?'un':'')+'record', dataType: 'json', data:{room: id}}).done(function(data) {
+        sendRequest(($(btn).hasClass('active')?'un':'')+'record', {room: id}).success(function() {
           updateRoom();
+          return false;
         });
       }
 
@@ -1844,7 +2072,8 @@ class Module {
         dialog.modal('hide');
         var channel=chan+'/'+user;
         if(trunknum!="") channel=channel+'/'+trunknum;
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=invite', dataType: 'json', data:{room: room, room_profile: conf_profile, profile: profile, menu: menu, channel: channel, callerid: callerid, extendnum: extendnum, delay: extenddelay}}).done(function(data) {
+        sendRequest('invite', {room: room, room_profile: conf_profile, profile: profile, menu: menu, channel: channel, callerid: callerid, extendnum: extendnum, delay: extenddelay}).success(function() {
+          return false;
         });
       }
 
@@ -1855,10 +2084,13 @@ class Module {
             callusers.push({id: roomusers.list[i].id, groupid: roomusers.list[i].groupid});
           }
         }
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=start', dataType: 'json', data:{room: id, users: callusers}}).done(function(data) {
-          if(data.status == 'noauto') showalert('warning', 'В комнате нет участников с автоматическим вызовом');
+        sendRequest('start', {room: id, users: callusers}).success(function() {
           unselectAll();
           updateRoom();
+          return false;
+        }).error(function() {
+          unselectAll();
+          return true;
         });
       }
 
@@ -1895,14 +2127,24 @@ class Module {
         kickUsers(kicking, room);
       }
 
-      function callRoomUser(user_id, group_id) {
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=call', dataType: 'json', data:{room: id, user_id: user_id, group_id: group_id}}).done(function(data) {
-          updateRoom();
-        });
+      function callRoomUser(user_id, group_id, channel) {
+        if(typeof channel == 'undefined') {
+          sendRequest('call', {room: id, user_id: user_id, group_id: group_id}).success(function() {
+            updateRoom();
+            return false;
+          });
+        } else {
+          sendRequest('call', {room: id, user_id: user_id, group_id: group_id, channel: channel}).success(function() {
+            updateRoom();
+            return false;
+          });
+        }
       }
 
       function setPin(btn) {
-        $.ajax({ type: 'POST', url: '/<?=$location?>?json=pin', dataType: 'json', data:{room: id, pin: $(btn).parent().prev().val()}}).done(function(data) {
+        sendRequest('pin', {room: id, pin: $(btn).parent().prev().val()}).success(function() {
+          showalert('success', 'Пинкод успешно утсановлен');
+          return false;
         });
       }
 
@@ -2003,8 +2245,8 @@ class Module {
 
       function updateUsers(dialog) {
         users = [];
-        $.getJSON('/<?=$location?>?json=users').done(function(data) {
-          users=data.users;
+        sendRequest('users').success(function(data) {
+          users=data;
           if(users.length>0) {
             var type=localStorage.getItem("confbridge-usertype");
             var found=false;
@@ -2018,32 +2260,35 @@ class Module {
             loadUsers(dialog, type);
           }
         });
-        $.getJSON('/<?=$location?>',{json: 'room-profiles'}).done(function(data) {
-          if(data.profiles.length) {
+        sendRequest('room-profiles').success(function(data) {
+          if(data.length) {
             var profile=dialog.find('#room-profile').val();
             var profiles=dialog.find('#room-profile').html('');
-            for(var i = 0; i < data.profiles.length; i++) {
-              $('<option value="'+data.profiles[i].id+'" '+(profile==data.profiles[i].id?' selected':'')+'>'+((data.profiles[i].title!='')?data.profiles[i].title:data.profiles[i].id)+'</option>').appendTo(profiles);
+            for(var i = 0; i < data.length; i++) {
+              $('<option value="'+data[i].id+'" '+(profile==data[i].id?' selected':'')+'>'+((data[i].title!='')?data[i].title:data[i].id)+'</option>').appendTo(profiles);
             }
           }
+          return false;
         });
-        $.getJSON('/<?=$location?>',{json: 'menu-profiles'}).done(function(data) {
-          if(data.profiles.length) {
+        sendRequest('menu-profiles').success(function(data) {
+          if(data.length) {
             var profile=dialog.find('#menu-profile').val();
             var profiles=dialog.find('#menu-profile').html('');
-            for(var i = 0; i < data.profiles.length; i++) {
-              $('<option value="'+data.profiles[i].id+'" '+(profile==data.profiles[i].id?' selected':'')+'>'+((data.profiles[i].title!='')?data.profiles[i].title:data.profiles[i].id)+'</option>').appendTo(profiles);
+            for(var i = 0; i < data.length; i++) {
+              $('<option value="'+data[i].id+'" '+(profile==data[i].id?' selected':'')+'>'+((data[i].title!='')?data[i].title:data[i].id)+'</option>').appendTo(profiles);
             }
           }
+          return false;
         });
-        $.getJSON('/<?=$location?>',{json: 'user-profiles'}).done(function(data) {
-          if(data.profiles.length) {
+        sendRequest('user-profiles').success(function(data) {
+          if(data.length) {
             var profile=dialog.find('#user-profile').val();
             var profiles=dialog.find('#user-profile').html('');
-            for(var i = 0; i < data.profiles.length; i++) {
-              $('<option value="'+data.profiles[i].id+'" '+(profile==data.profiles[i].id?' selected':'')+'>'+((data.profiles[i].title!='')?data.profiles[i].title:data.profiles[i].id)+'</option>').appendTo(profiles);
+            for(var i = 0; i < data.length; i++) {
+              $('<option value="'+data[i].id+'" '+(profile==data[i].id?' selected':'')+'>'+((data[i].title!='')?data[i].title:data[i].id)+'</option>').appendTo(profiles);
             }
           }
+          return false;
         });
       }
 
@@ -2066,10 +2311,10 @@ class Module {
       }
 
 <?php
-  if(checkPriv('realtime')) {
+  if(self::checkPriv('realtime')) {
 ?>
       function subscribeEvents() {
-        var source = new EventSource('/<?=$location?>?json=events&events[]=Hangup&events[]=Newstate&events[]=ConfbridgeJoin&events[]=Hold&events[]=Unhold&events[]=ConfbridgeTalking');
+        var source = new EventSource('/'+urilocation+'?json=events&events[]=Hangup&events[]=Newstate&events[]=ConfbridgeJoin&events[]=Hold&events[]=Unhold&events[]=ConfbridgeTalking');
         source.addEventListener('message', function(e) {
           var data=$.parseJSON(e.data);
           if(data['Event']) {
@@ -2209,7 +2454,7 @@ class Module {
       }
 
 <?php
-  if(checkPriv('dialing')) {
+  if(self::checkPriv('dialing')) {
 ?>
 
       function sbadd(e) {
@@ -2234,7 +2479,7 @@ class Module {
         updateRooms();
         setInterval('updateRooms()', 5000);
 <?php
-  if(checkPriv('realtime')) {
+  if(self::checkPriv('realtime')) {
 ?>
         subscribeEvents();
 <?php
@@ -2243,6 +2488,7 @@ class Module {
         items=[];
         rightsidebar_set('#sidebarRightCollapse', items);
         rightsidebar_init('#sidebarRightCollapse', null, sbadd, sbselect);
+        $('#user-list').select2({theme: "bootstrap", minimumInputLength: 1, language: document.scrollingElement.lang});
         $('[data-toggle="tooltip"]').tooltip();
         $(window).on('resize',function(e) { 
           $('#users ul li span.text').each(function() {
@@ -2268,7 +2514,6 @@ class Module {
   }
 
   public function render() {
-    global $permissions;
     ?>
        <div id="cardContextMenu" class="dropdown-menu p-0" role="menu" style="display:none; min-width: 9rem;" >
         <button class="dropdown-item text-dark pl-3 pr-3" id='menu-mute'><span class="inline-icon icon-phone-simplex"></span>Симплекс</button>
@@ -2278,6 +2523,38 @@ class Module {
         <button class="dropdown-item text-danger pl-3 pr-3" id='menu-kick'><span class="inline-icon icon-ring-error"></span>Отбить</button>
         <button class="dropdown-item text-warning pl-3 pr-3" id='menu-return'><span></span>Вернуть</button>
         <button class="dropdown-item text-danger pl-3 pr-3" id='menu-returnall'><span></span>Вернуть всех</button>
+        <div class="dropdown-submenu" id='menu-volumeout'>
+          <div class="dropdown-item text-default pl-3 pr-3"><span></span>Громкость динамика</div>
+          <div class="dropdown-menu">
+          <button class="dropdown-item text-danger pl-3 pr-3" id='volout-p5'><span></span>+5</button>
+          <button class="dropdown-item text-warning pl-3 pr-3" id='volout-p4'><span></span>+4</button>
+          <button class="dropdown-item text-warning pl-3 pr-3" id='volout-p3'><span></span>+3</button>
+          <button class="dropdown-item text-success pl-3 pr-3" id='volout-p2'><span></span>+2</button>
+          <button class="dropdown-item text-success pl-3 pr-3" id='volout-p1'><span></span>+1</button>
+          <button class="dropdown-item text-info pl-3 pr-3" id='volout-0'><span></span>0</button>
+          <button class="dropdown-item text-success pl-3 pr-3" id='volout-m1'><span></span>-1</button>
+          <button class="dropdown-item text-success pl-3 pr-3" id='volout-m2'><span></span>-2</button>
+          <button class="dropdown-item text-warning pl-3 pr-3" id='volout-m3'><span></span>-3</button>
+          <button class="dropdown-item text-warning pl-3 pr-3" id='volout-m4'><span></span>-4</button>
+          <button class="dropdown-item text-danger pl-3 pr-3" id='volout-m5'><span></span>-5</button>
+          </div>
+        </div>
+        <div class="dropdown-submenu" id='menu-volumein'>
+          <div class="dropdown-item text-default pl-3 pr-3" id='submenu-volumein'><span></span>Громкость микрофона</div>
+          <div class="dropdown-menu">
+          <button class="dropdown-item text-danger pl-3 pr-3" id='volin-p5'><span></span>+5</button>
+          <button class="dropdown-item text-warning pl-3 pr-3" id='volin-p4'><span></span>+4</button>
+          <button class="dropdown-item text-warning pl-3 pr-3" id='volin-p3'><span></span>+3</button>
+          <button class="dropdown-item text-success pl-3 pr-3" id='volin-p2'><span></span>+2</button>
+          <button class="dropdown-item text-success pl-3 pr-3" id='volin-p1'><span></span>+1</button>
+          <button class="dropdown-item text-info pl-3 pr-3" id='volin-0'><span></span>0</button>
+          <button class="dropdown-item text-success pl-3 pr-3" id='volin-m1'><span></span>-1</button>
+          <button class="dropdown-item text-success pl-3 pr-3" id='volin-m2'><span></span>-2</button>
+          <button class="dropdown-item text-warning pl-3 pr-3" id='volin-m3'><span></span>-3</button>
+          <button class="dropdown-item text-warning pl-3 pr-3" id='volin-m4'><span></span>-4</button>
+          <button class="dropdown-item text-danger pl-3 pr-3" id='volin-m5'><span></span>-5</button>
+          </div>
+        </div>
         <button class="dropdown-item text-success pl-3 pr-3" id='menu-call'><span class="inline-icon icon-ring-success"></span>Позвонить</button>
        </div>
        <div class="modal fade" id='conf-invite-dialog'>
@@ -2399,7 +2676,7 @@ class Module {
               <button class="btn btn-success form-control pr-md-1 pl-md-1" onClick='startRoom(this)' data-toggle="tooltip" data-placement="top" title="Начать вызов всем абонентам комнаты">Запустить</button>
             </div>
         <?php
-         if(checkPriv('dialing')) {
+         if(self::checkPriv('dialing')) {
         ?>
             <div class="col-6 col-md-5 col-lg-4 col-xl-3 pr-1 pl-1 pt-1">
               <button class="btn btn-success form-control pr-md-1 pl-md-1" onClick='showInvite()' data-toggle="tooltip" data-placement="top" title="Пригласить нового абонента в конференцию">Пригласить</button>

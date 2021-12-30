@@ -1,0 +1,56 @@
+oasterisk (0.9.15-r1264) unstable; urgency=medium
+
+License check removed
+
+ -- Ivan Batalin <director@oas.su>  Mon, 29 Nov 2021 14:09:24 +0500
+
+oasterisk (0.9.14-r757) unstable; urgency=medium
+
+  Изменение плейсхолдеров на более нейтральные
+
+ -- Ivan Batalin <director@oas.su>  Thu, 28 May 2020 14:12:16 +0500
+
+oasterisk (0.9.14-r736) unstable; urgency=medium
+
+  Исправлено выравнивание полей в информации ssl
+
+ -- Ivan Batalin <director@oas.su>  Mon, 25 May 2020 12:09:31 +0500
+
+oasterisk (0.9.14-r733) unstable; urgency=medium
+
+  Исправлен неверный праметр в запросе
+  Активация модулей из настроек. Исправление загрузки настроек
+
+ -- Ivan Batalin <director@oas.su>  Fri, 22 May 2020 15:41:32 +0500
+
+oasterisk (0.9.14-r721) unstable; urgency=medium
+
+  Настройки журнала MySQL
+
+ -- Ivan Batalin <director@oas.su>  Sun, 17 May 2020 14:12:15 +0500
+
+oasterisk (0.9.14-r717) unstable; urgency=medium
+
+  Настройка движков журналирования вызовов
+  Исправление загрузки и сохранения настроек детализации вызовов
+
+ -- Ivan Batalin <director@oas.su>  Fri, 15 May 2020 09:41:52 +0500
+
+oasterisk (0.9.14-r713) unstable; urgency=medium
+
+  настройки детализации вызовов
+
+ -- Ivan Batalin <director@oas.su>  Thu, 14 May 2020 11:32:14 +0500
+
+oasterisk (0.9.14-r709) unstable; urgency=medium
+
+  Настройки журналов детализации
+  Загрузка настроек журнала детализации. Мелкие исправления настроек системного журнала
+
+ -- Ivan Batalin <director@oas.su>  Wed, 13 May 2020 13:09:38 +0500
+
+oasterisk (0.9.14) unstable; urgency=medium
+
+  Добавлены модули управленяи журналами
+
+ -- Ivan Batalin <director@oas.su>  Sun, 10 May 2020 20:58:54 +0500
